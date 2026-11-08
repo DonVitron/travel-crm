@@ -9,7 +9,11 @@ import { DataSource } from 'typeorm';
 import type { AuthenticatedUser } from '../common/authenticated-request.js';
 import { ClientsService } from '../clients/clients.service.js';
 import { buildPage, type PageParams } from '../common/pagination.js';
-import { parseLeadFields, type LeadFieldsBody } from './lead-fields.js';
+import {
+  parseLeadFields,
+  parseLeadFlightDetails,
+  type LeadFieldsBody,
+} from './lead-fields.js';
 
 export const LEAD_STATUSES = [
   'new',
@@ -41,6 +45,8 @@ const LEAD_COLUMNS = `
   created_at AS createdAt,
   assigned_agent_id AS assignedAgentId,
   assigned_at AS assignedAt,
+  original_assigned_at AS originalAssignedAt,
+  last_activity_at AS lastActivityAt,
   client_id AS clientId`;
 
 /**
@@ -163,7 +169,7 @@ export class LeadsService {
     return buildPage(leads, total, paging);
   }
 
-  async create(user: AuthenticatedUser, body: LeadFieldsBody) {
+    async create(user: AuthenticatedUser, body: LeadFieldsBody) {
     const fields = parseLeadFields(body);
     const assignedAgentId = await this.resolveAssignedAgent(user, body);
 
@@ -173,6 +179,7 @@ export class LeadsService {
         email: fields.customerEmail,
         phone: fields.customerPhone,
       },
+      user.id,
       async (manager, clientId) => {
         const result = (await manager.query(
           `INSERT INTO leads (
@@ -187,7 +194,7 @@ export class LeadsService {
             workflow_status,
             notes
           ) VALUES (
-            ?, 
+            ?,
             ${assignedAgentId ? 'NOW()' : 'NULL'},
             ${assignedAgentId ? 'NOW()' : 'NULL'},
             ?, ?, ?, ?, 'new', 'new', ?
@@ -199,10 +206,59 @@ export class LeadsService {
             fields.customerEmail,
             fields.customerPhone,
             fields.notes,
-        ]
+          ],
         )) as { insertId: number | string };
 
-        return result.insertId;
+        const leadId = result.insertId;
+        const flightDetails = fields.flightDetails;
+
+        if (flightDetails) {
+          await manager.query(
+            `INSERT INTO lead_flight_details (
+              lead_id,
+              adults,
+              children,
+              infants,
+              cabin_class
+            ) VALUES (?, ?, ?, ?, ?)`,
+            [
+              leadId,
+              flightDetails.adults,
+              flightDetails.children,
+              flightDetails.infants,
+              flightDetails.cabinClass,
+            ],
+          );
+
+          for (const [index, segment] of flightDetails.segments.entries()) {
+            await manager.query(
+              `INSERT INTO lead_flight_segments (
+                lead_id,
+                segment_number,
+                origin_type,
+                origin_code,
+                origin_name,
+                destination_type,
+                destination_code,
+                destination_name,
+                departure_date
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              [
+                leadId,
+                index + 1,
+                segment.originType,
+                segment.originCode,
+                segment.originName,
+                segment.destinationType,
+                segment.destinationCode,
+                segment.destinationName,
+                segment.departureDate,
+              ],
+            );
+          }
+        }
+
+        return leadId;
       },
     );
 
@@ -323,6 +379,94 @@ export class LeadsService {
     return { data: await this.findById(id) };
   }
 
+  async updateFlightDetails(
+    user: AuthenticatedUser,
+    id: string,
+    value: unknown,
+  ) {
+    const flightDetails = parseLeadFlightDetails(value);
+
+    await this.assertCanAccess(user, id);
+
+    await this.dataSource.transaction(async (manager) => {
+      if (!flightDetails) {
+        await manager.query(
+          `DELETE FROM lead_flight_segments WHERE lead_id = ?`,
+          [id],
+        );
+
+        await manager.query(
+          `DELETE FROM lead_flight_details WHERE lead_id = ?`,
+          [id],
+        );
+      } else {
+        await manager.query(
+          `INSERT INTO lead_flight_details (
+            lead_id,
+            adults,
+            children,
+            infants,
+            cabin_class
+          ) VALUES (?, ?, ?, ?, ?)
+          ON DUPLICATE KEY UPDATE
+            adults = VALUES(adults),
+            children = VALUES(children),
+            infants = VALUES(infants),
+            cabin_class = VALUES(cabin_class),
+            updated_at = NOW()`,
+          [
+            id,
+            flightDetails.adults,
+            flightDetails.children,
+            flightDetails.infants,
+            flightDetails.cabinClass,
+          ],
+        );
+
+        await manager.query(
+          `DELETE FROM lead_flight_segments WHERE lead_id = ?`,
+          [id],
+        );
+
+        for (const [index, segment] of flightDetails.segments.entries()) {
+          await manager.query(
+            `INSERT INTO lead_flight_segments (
+              lead_id,
+              segment_number,
+              origin_type,
+              origin_code,
+              origin_name,
+              destination_type,
+              destination_code,
+              destination_name,
+              departure_date
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              id,
+              index + 1,
+              segment.originType,
+              segment.originCode,
+              segment.originName,
+              segment.destinationType,
+              segment.destinationCode,
+              segment.destinationName,
+              segment.departureDate,
+            ],
+          );
+        }
+      }
+
+      await manager.query(
+        `UPDATE leads
+         SET last_activity_at = NOW()
+         WHERE id = ?`,
+        [id],
+      );
+    });
+
+    return this.getById(user, id);
+  }
+
   /**
    * Admins: omit `assignedAgentId` (or send null) to put the lead in the pool,
    * or pass an active agent's id. Agents: always themselves.
@@ -383,6 +527,88 @@ export class LeadsService {
     if (!rows.length) {
       throw new NotFoundException('Lead not found.');
     }
+  }
+
+    async getById(user: AuthenticatedUser, id: string) {
+    await this.assertCanAccess(user, id);
+
+    const lead = await this.findById(id);
+
+    if (!lead) {
+      throw new NotFoundException('Lead not found.');
+    }
+
+    const agentRows = lead.assignedAgentId
+      ? await this.dataSource.query(
+          `SELECT full_name AS assignedAgentName
+           FROM users
+           WHERE id = ?
+           LIMIT 1`,
+          [lead.assignedAgentId],
+        )
+      : [];
+
+    const flightDetailsRows = await this.dataSource.query(
+      `SELECT
+         adults,
+         children,
+         infants,
+         cabin_class AS cabinClass
+       FROM lead_flight_details
+       WHERE lead_id = ?
+       LIMIT 1`,
+      [id],
+    );
+
+    const segmentRows = (await this.dataSource.query(
+      `SELECT
+        segment_number AS segmentNumber,
+        origin_type AS originType,
+        origin_code AS originCode,
+        origin_name AS originName,
+        destination_type AS destinationType,
+        destination_code AS destinationCode,
+        destination_name AS destinationName,
+        departure_date AS departureDate
+      FROM lead_flight_segments
+      WHERE lead_id = ?
+      ORDER BY segment_number ASC`,
+      [id],
+    )) as Array<{
+      segmentNumber: number | string;
+      originType: string;
+      originCode: string;
+      originName: string;
+      destinationType: string;
+      destinationCode: string;
+      destinationName: string;
+      departureDate: string | Date;
+    }>;
+
+    const flightDetails = flightDetailsRows[0]
+      ? {
+          adults: Number(flightDetailsRows[0].adults),
+          children: Number(flightDetailsRows[0].children),
+          infants: Number(flightDetailsRows[0].infants),
+          cabinClass: flightDetailsRows[0].cabinClass,
+          segments: segmentRows.map((segment) => ({
+            ...segment,
+            segmentNumber: Number(segment.segmentNumber),
+            departureDate:
+              segment.departureDate instanceof Date
+                ? segment.departureDate.toISOString().slice(0, 10)
+                : String(segment.departureDate).slice(0, 10),
+          })),
+        }
+      : null;
+
+    return {
+      data: {
+        ...lead,
+        assignedAgentName: agentRows[0]?.assignedAgentName ?? null,
+        flightDetails,
+      },
+    };
   }
 
   /** 404 if the lead does not exist or is not visible to this user. */

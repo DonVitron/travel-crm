@@ -8,9 +8,6 @@ import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
 import { ClientsModule } from './clients/clients.module.js';
 import { LeadsModule } from './leads/leads.module.js';
-import { FlightOptionsModule } from './flight-options/flight-options.module.js';
-import { QuotesModule } from './quotes/quotes.module.js';
-import { FlightRequestsModule } from './flight-requests/flight-requests.module.js';
 import { UsersModule } from './users/users.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
@@ -37,9 +34,6 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     }),
     AuthModule,
     LeadsModule,
-    FlightRequestsModule,
-    FlightOptionsModule,
-    QuotesModule,
     ClientsModule,
     UsersModule,
     ObserveModule.forRoot({

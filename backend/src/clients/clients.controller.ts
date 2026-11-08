@@ -1,9 +1,21 @@
-import { Controller, Get, Param, Query, Req, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Body,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import type { AuthenticatedRequest } from '../common/authenticated-request.js';
 import { parseClientId } from '../common/parse-id.js';
 import { parsePage } from '../common/pagination.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
-import { ClientsService } from './clients.service.js';
+import {
+  ClientsService,
+  type UpdateClientFromLeadInput,
+} from './clients.service.js';
 
 @UseGuards(JwtAuthGuard)
 @Controller('clients')
@@ -23,8 +35,32 @@ export class ClientsController {
     return this.clientsService.list(req.user, paging, search);
   }
 
+  @Get('from-lead/:leadId')
+  getFromLead(
+    @Param('leadId') leadId: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.clientsService.getFromLead(
+      req.user,
+      parseClientId(leadId),
+    );
+  }
+
   @Get(':id')
   getById(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
     return this.clientsService.getById(req.user, parseClientId(id));
+  }
+
+  @Patch('from-lead/:leadId')
+  updateFromLead(
+    @Param('leadId') leadId: string,
+    @Body() body: UpdateClientFromLeadInput,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.clientsService.updateFromLead(
+      req.user,
+      parseClientId(leadId),
+      body,
+    );
   }
 }

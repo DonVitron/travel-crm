@@ -1,47 +1,29 @@
 ﻿"use client";
 
 import { useEffect, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
-import CreateLeadForm from "./CreateLeadForm";
+import { usePathname } from "next/navigation";
 import LeadPool from "./LeadPool";
 import type { AuthUser } from "./LoginForm";
 import UsersManagement from "./UsersManagement";
-
-const navigation = [
-  { label: "Dashboard", icon: "D", active: true },
-  { label: "Leads", icon: "L", active: false },
-  { label: "Lead Pool", icon: "P", active: false },
-  { label: "Flight Requests", icon: "F", active: false },
-  { label: "Quotes", icon: "Q", active: false },
-  { label: "Customers", icon: "C", active: false },
-];
-
-const sectionRoutes: Record<string, string> = {
-  Dashboard: "/",
-  Leads: "/leads",
-  "Lead Pool": "/lead-pool",
-  "Flight Requests": "/flight-requests",
-  Quotes: "/quotes",
-  Customers: "/customers",
-  Users: "/users",
-};
+import CrmSidebar, { sectionRoutes } from "./components/CrmSidebar";
+import LeadsSection, {
+  type Lead,
+  type LeadCustomer,
+} from "./components/LeadsSection";
+import CustomersSection, {
+  type Client,
+  type ClientDetails,
+} from "./components/CustomersSection";
+import {
+  type FlightLocation,
+  type AirportRecord,
+  type AirportDataset,
+  buildLocationOptions,
+} from "./components/FlightLocationPicker";
 
 const stats = [
   { label: "Total Leads", value: "128", note: "Sample overview" },
-  { label: "Pending Requests", value: "12", note: "Sample overview" },
-  { label: "Quotes Prepared", value: "34", note: "Sample overview" },
-  { label: "Bookings", value: "18", note: "Sample overview" },
 ];
-
-type Lead = {
-  id: number;
-  customerName: string;
-  customerEmail: string | null;
-  customerPhone: string | null;
-  notes: string | null;
-  status: "new" | "contacted" | "qualified" | "quoted" | "won" | "lost";
-  createdAt: string;
-};
 
 type LeadsResponse = {
   data: Lead[];
@@ -50,30 +32,6 @@ type LeadsResponse = {
   page: number;
   pageSize: number;
   totalPages: number;
-};
-
-type Client = {
-  id: number;
-  fullName: string;
-  email: string | null;
-  phone: string | null;
-  createdAt: string;
-  leadCount: number;
-};
-
-type ClientLead = {
-  id: number;
-  originCode: string | null;
-  destinationCode: string | null;
-  cabinClass: string | null;
-  departureDate: string | null;
-  returnDate: string | null;
-  status: string;
-  source: string;
-  contactability: string;
-  createdAt: string;
-  assignedAt: string | null;
-  assignedAgentId: number | string | null;
 };
 
 type ClientsResponse = {
@@ -85,11 +43,16 @@ type ClientsResponse = {
   totalPages: number;
 };
 
-type ClientDetailsResponse = {
-  data: Omit<Client, "leadCount"> & {
-    leads: ClientLead[];
-    leadCount: number;
-  };
+type EditableFlightSegment = {
+  origin: FlightLocation | null;
+  destination: FlightLocation | null;
+  departureDate: string;
+};
+
+const EMPTY_FLIGHT_SEGMENT: EditableFlightSegment = {
+  origin: null,
+  destination: null,
+  departureDate: "",
 };
 
 const API_URL = "http://localhost:3001";
@@ -99,6 +62,7 @@ type CrmDashboardProps = {
   currentUser: AuthUser;
   onLogout: () => void;
   initialSection?: string;
+  initialLeadId?: number;
 };
 
 export default function CrmDashboard({
@@ -106,9 +70,9 @@ export default function CrmDashboard({
   currentUser,
   onLogout,
   initialSection,
+  initialLeadId,
 }: CrmDashboardProps) {
   const pathname = usePathname();
-  const router = useRouter();
 
   const [leads, setLeads] = useState<Lead[]>([]);
 
@@ -120,32 +84,92 @@ export default function CrmDashboard({
   const [clientsLoading, setClientsLoading] = useState(false);
   const [clientsError, setClientsError] = useState("");
   const [selectedClient, setSelectedClient] =
-    useState<ClientDetailsResponse["data"] | null>(null);
+    useState<ClientDetails | null>(null);
   const [clientDetailsLoading, setClientDetailsLoading] = useState(false);
   const [clientDetailsError, setClientDetailsError] = useState("");
   const [activeSection, setActiveSection] = useState(
     initialSection ?? "Dashboard"
   );
 
+  useEffect(() => {
+    const section = Object.entries(sectionRoutes).find(
+      ([, route]) => route === pathname
+    )?.[0];
 
-useEffect(() => {
-  const section = Object.entries(sectionRoutes).find(
-    ([, route]) => route === pathname
-  )?.[0];
+    if (section) {
+      setActiveSection(section);
+    } else if (pathname.startsWith("/leads/")) {
+      setActiveSection("Leads");
+    }
+  }, [pathname]);
 
-  if (section) {
-    setActiveSection(section);
-  }
-}, [pathname]);
-
+  useEffect(() => {
+    if (initialLeadId !== undefined) {
+      void loadLeadWorkspace(initialLeadId);
+    }
+  }, [initialLeadId, accessToken]);
 
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(0);
+  const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [editingLead, setEditingLead] = useState<Lead | null>(null);
+  const [leadCustomer, setLeadCustomer] =
+  useState<LeadCustomer | null>(null);
+  const [leadCustomerLoading, setLeadCustomerLoading] = useState(false);
+  const [leadCustomerError, setLeadCustomerError] = useState("");
+  const [newCustomerEmail, setNewCustomerEmail] = useState("");
+  const [newCustomerPhone, setNewCustomerPhone] = useState("");
+  const [pendingCustomerEmails, setPendingCustomerEmails] = useState<string[]>([]);
+  const [pendingCustomerPhones, setPendingCustomerPhones] = useState<string[]>([]);
+  const [removedContactIds, setRemovedContactIds] = useState<number[]>([]);
   const [editCustomerName, setEditCustomerName] = useState("");
-  const [editCustomerEmail, setEditCustomerEmail] = useState("");
-  const [editCustomerPhone, setEditCustomerPhone] = useState("");
   const [editNotes, setEditNotes] = useState("");
+
+  const [editAdults, setEditAdults] = useState(1);
+  const [editChildren, setEditChildren] = useState(0);
+  const [editInfants, setEditInfants] = useState(0);
+  const [editCabinClass, setEditCabinClass] = useState("business");
+
+  const [editFlightSegments, setEditFlightSegments] = useState<
+    EditableFlightSegment[]
+  >([{ ...EMPTY_FLIGHT_SEGMENT }]);
+
+  const [airportRecords, setAirportRecords] = useState<AirportRecord[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadAirportDataset() {
+      try {
+        const response = await fetch("/data/airports.json");
+
+        if (!response.ok) {
+          throw new Error("Could not load airport dataset.");
+        }
+
+        const data = (await response.json()) as AirportDataset;
+
+        if (!Array.isArray(data.airports)) {
+          throw new Error("Invalid airport dataset.");
+        }
+
+        if (!cancelled) {
+          setAirportRecords(data.airports);
+        }
+      } catch (error) {
+        console.error("Airport dataset error:", error);
+      }
+    }
+
+    void loadAirportDataset();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const editLocationOptions = buildLocationOptions(airportRecords);
+
   const [savingLead, setSavingLead] = useState(false);
   const [editMessage, setEditMessage] = useState("");
   const [editError, setEditError] = useState(false);
@@ -191,6 +215,157 @@ useEffect(() => {
     }
   }
 
+  async function loadLeadCustomer(leadId: number) {
+    setLeadCustomerLoading(true);
+    setLeadCustomerError("");
+    setLeadCustomer(null);
+    setRemovedContactIds([]);
+    setNewCustomerEmail("");
+    setNewCustomerPhone("");
+    setPendingCustomerEmails([]);
+    setPendingCustomerPhones([]);
+
+    try {
+      const response = await fetch(
+        `${API_URL}/clients/from-lead/${leadId}`,
+        {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+          cache: "no-store",
+        }
+      );
+
+      const result = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(
+          result?.message || "Could not load customer information."
+        );
+      }
+
+      setLeadCustomer(result.data);
+    } catch (error) {
+      setLeadCustomerError(
+        error instanceof Error
+          ? error.message
+          : "Could not load customer information."
+      );
+    } finally {
+      setLeadCustomerLoading(false);
+    }
+  }
+
+  async function loadLeadWorkspace(leadId: number) {
+    setSelectedLead(null);
+    setLeadCustomer(null);
+    setEditingLead(null);
+    setLeadCustomerError("");
+    setEditMessage("");
+    setEditError(false);
+
+    try {
+      const response = await fetch(`${API_URL}/leads/${leadId}`, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+        cache: "no-store",
+      });
+
+      const result = await response.json().catch(() => null);
+
+      if (!response.ok || !result?.data) {
+        throw new Error(result?.message || "Could not load this Lead.");
+      }
+
+      const lead = result.data as Lead;
+
+      setSelectedLead(lead);
+      setEditCustomerName(lead.customerName);
+      setEditNotes(lead.notes ?? "");
+
+      await loadLeadCustomer(leadId);
+    } catch (error) {
+      setLeadCustomerError(
+        error instanceof Error ? error.message : "Could not load this Lead."
+      );
+    }
+  }
+
+  
+  async function openLeadEditor(leadId: number) {
+    setEditMessage("");
+    setEditError(false);
+
+    try {
+      const response = await fetch(`${API_URL}/leads/${leadId}`, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+        cache: "no-store",
+      });
+
+      const result = await response.json().catch(() => null);
+
+      if (!response.ok || !result?.data) {
+        throw new Error(
+          result?.message || "Could not load Lead details for editing."
+        );
+      }
+
+      const lead = result.data as Lead;
+
+      setEditingLead(lead);
+      setEditCustomerName(lead.customerName);
+      setEditNotes(lead.notes ?? "");
+
+      setPendingCustomerEmails([]);
+      setPendingCustomerPhones([]);
+      setRemovedContactIds([]);
+      setNewCustomerEmail("");
+      setNewCustomerPhone("");
+
+      if (lead.flightDetails) {
+        setEditAdults(lead.flightDetails.adults);
+        setEditChildren(lead.flightDetails.children);
+        setEditInfants(lead.flightDetails.infants);
+        setEditCabinClass(lead.flightDetails.cabinClass);
+
+        setEditFlightSegments(
+          lead.flightDetails.segments.map((segment) => ({
+            origin: {
+              type: segment.originType,
+              code: segment.originCode,
+              name: segment.originName,
+            },
+            destination: {
+              type: segment.destinationType,
+              code: segment.destinationCode,
+              name: segment.destinationName,
+            },
+            departureDate: segment.departureDate,
+          }))
+        );
+      } else {
+        setEditAdults(1);
+        setEditChildren(0);
+        setEditInfants(0);
+        setEditCabinClass("business");
+        setEditFlightSegments([{ ...EMPTY_FLIGHT_SEGMENT }]);
+      }
+
+      await loadLeadCustomer(leadId);
+    } catch (error) {
+      setEditError(true);
+      setEditMessage(
+        error instanceof Error
+          ? error.message
+          : "Could not load Lead details for editing."
+      );
+    }
+  }
+
+
   async function saveLeadDetails() {
     if (!editingLead) return;
 
@@ -199,8 +374,47 @@ useEffect(() => {
     setEditError(false);
 
     try {
+      const hasAnyFlightInput = editFlightSegments.some(
+        (segment) =>
+          segment.origin !== null ||
+          segment.destination !== null ||
+          segment.departureDate !== ""
+      );
+
+      const hasIncompleteSegment = hasAnyFlightInput &&
+        editFlightSegments.some(
+          (segment) =>
+            !segment.origin ||
+            !segment.destination ||
+            !segment.departureDate
+        );
+
+      if (hasIncompleteSegment) {
+        throw new Error(
+          "Please complete every flight segment or remove the empty segment."
+        );
+      }
+
+      const flightDetails = hasAnyFlightInput
+        ? {
+            adults: editAdults,
+            children: editChildren,
+            infants: editInfants,
+            cabinClass: editCabinClass,
+            segments: editFlightSegments.map((segment) => ({
+              originType: segment.origin!.type,
+              originCode: segment.origin!.code,
+              originName: segment.origin!.name,
+              destinationType: segment.destination!.type,
+              destinationCode: segment.destination!.code,
+              destinationName: segment.destination!.name,
+              departureDate: segment.departureDate,
+            })),
+          }
+        : null;
+
       const response = await fetch(
-        `${API_URL}/leads/${editingLead.id}/details`,
+        `${API_URL}/clients/from-lead/${editingLead.id}`,
         {
           method: "PATCH",
           headers: {
@@ -208,22 +422,52 @@ useEffect(() => {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            customerName: editCustomerName,
-            customerEmail: editCustomerEmail || null,
-            customerPhone: editCustomerPhone || null,
+            fullName: editCustomerName,
+            addEmails: pendingCustomerEmails,
+            addPhones: pendingCustomerPhones,
+            removedContactIds,
             notes: editNotes || null,
           }),
         }
       );
 
+      const result = await response.json().catch(() => null);
+
       if (!response.ok) {
-        const result = await response.json().catch(() => null);
-        throw new Error(result?.message || "Could not save lead details.");
+        throw new Error(
+          result?.message || "Could not save customer information."
+        );
       }
 
-      setEditMessage(`Lead #${editingLead.id} saved successfully.`);
+      const flightResponse = await fetch(
+        `${API_URL}/leads/${editingLead.id}/flight-details`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ flightDetails }),
+        }
+      );
+
+      const flightResult = await flightResponse.json().catch(() => null);
+
+      if (!flightResponse.ok) {
+        throw new Error(
+          flightResult?.message ||
+            "Customer information was saved, but flight details could not be saved."
+        );
+      }
+
+      const savedLeadId = editingLead.id;
+
       setLeadsRefreshKey((key) => key + 1);
       setEditingLead(null);
+
+      await loadLeadWorkspace(savedLeadId);
+
+      setEditMessage(`Lead #${savedLeadId} saved successfully.`);
     } catch (error) {
       setEditError(true);
       setEditMessage(
@@ -253,7 +497,7 @@ useEffect(() => {
         throw new Error("Could not load client details.");
       }
 
-      const result: ClientDetailsResponse = await response.json();
+      const result: { data: ClientDetails } = await response.json();
       setSelectedClient(result.data);
     } catch (error) {
       setClientDetailsError(
@@ -265,17 +509,6 @@ useEffect(() => {
       setClientDetailsLoading(false);
     }
   }
-
-  const filteredLeads = leads.filter((lead) => {
-    const matchesName = lead.customerName
-      .toLowerCase()
-      .includes(searchText.trim().toLowerCase());
-
-    const matchesStatus =
-      statusFilter === "all" || lead.status === statusFilter;
-
-    return matchesName && matchesStatus;
-  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -407,60 +640,11 @@ useEffect(() => {
 
   return (
     <main className="min-h-screen bg-slate-50 text-slate-900 md:flex">
-      <aside className="w-full border-b border-slate-200 bg-white p-5 md:min-h-screen md:w-64 md:border-b-0 md:border-r">
-        <div className="mb-8">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-blue-600">
-            Travel CRM
-          </p>
-          <h1 className="mt-2 text-2xl font-bold">Workspace</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Travel agency management
-          </p>
-        </div>
-
-        <nav aria-label="Main navigation" className="space-y-2">
-          {(currentUser?.id === "1" && currentUser?.role === "admin"
-              ? [...navigation, { label: "Users", icon: "U", active: false }]
-              : navigation
-            ).map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              onClick={() => {
-                const route = sectionRoutes[item.label];
-
-                if (route) {
-                  router.push(route);
-                }
-              }}
-              aria-current={activeSection === item.label ? "page" : undefined}
-              className={`flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left text-sm font-medium ${
-                activeSection === item.label
-                  ? "bg-blue-600 text-white"
-                  : "text-slate-600 hover:bg-slate-100"
-              }`}
-            >
-              <span aria-hidden="true">{item.icon}</span>
-              {item.label}
-            </button>
-          ))}
-        </nav>
-
-        <div className="mt-8 rounded-xl bg-slate-50 p-4">
-          <p className="text-sm font-semibold">Access control</p>
-          <p className="mt-2 text-xs leading-5 text-slate-500">
-            Admin and Agent permissions will be enforced by the backend.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={onLogout}
-          className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50"
-        >
-          Sign out
-        </button>
-      </aside>
+      <CrmSidebar
+        activeSection={activeSection}
+        currentUser={currentUser}
+        onLogout={onLogout}
+      />
 
       <section className="min-w-0 flex-1 p-5 md:p-8">
         <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -519,536 +703,88 @@ useEffect(() => {
         )}
 
         {activeSection === "Leads" && (
-          <div className="mt-8 grid gap-6 xl:grid-cols-3">
-            <div className="xl:col-span-3">
-              <CreateLeadForm
-                accessToken={accessToken}
-                onCreated={() => {
-                  setCurrentPage(1);
-                  setLeadsRefreshKey((key) => key + 1);
-                }}
-              />
-            </div>
-            <section className="rounded-2xl border border-slate-200 bg-white p-6 xl:col-span-2">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-lg font-semibold">Recent leads</h3>
-                  <p className="mt-1 text-sm text-slate-500">
-                    Live records from your CRM database.
-                  </p>
-                </div>
-                {editingLead && (
-                  <form
-                    className="mt-6 space-y-4 rounded-xl border border-slate-200 p-4"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void saveLeadDetails();
-                    }}
-                  >
-                    <h4 className="font-semibold">
-                      Edit lead #{editingLead.id}
-                    </h4>
-
-                    <label className="block text-sm font-medium">
-                      Customer name
-                      <input
-                        required
-                        maxLength={160}
-                        value={editCustomerName}
-                        onChange={(event) =>
-                          setEditCustomerName(event.target.value)
-                        }
-                        className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2"
-                      />
-                    </label>
-
-                    <label className="block text-sm font-medium">
-                      Email
-                      <input
-                        type="email"
-                        maxLength={254}
-                        value={editCustomerEmail}
-                        onChange={(event) =>
-                          setEditCustomerEmail(event.target.value)
-                        }
-                        className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2"
-                      />
-                    </label>
-
-                    <label className="block text-sm font-medium">
-                      Phone
-                      <input
-                        type="tel"
-                        maxLength={40}
-                        value={editCustomerPhone}
-                        onChange={(event) =>
-                          setEditCustomerPhone(event.target.value)
-                        }
-                        className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2"
-                      />
-                    </label>
-
-                    <label className="block text-sm font-medium">
-                      Notes
-                      <textarea
-                        maxLength={5000}
-                        rows={4}
-                        value={editNotes}
-                        onChange={(event) => setEditNotes(event.target.value)}
-                        className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2"
-                      />
-                    </label>
-
-                    {editMessage && (
-                      <p
-                        role={editError ? "alert" : "status"}
-                        className={`text-sm ${
-                          editError ? "text-red-600" : "text-green-700"
-                        }`}
-                      >
-                        {editMessage}
-                      </p>
-                    )}
-
-                    <div className="flex gap-3">
-                      <button
-                        type="submit"
-                        disabled={savingLead}
-                        className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-                      >
-                        {savingLead ? "Saving..." : "Save changes"}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingLead(null);
-                          setEditMessage("");
-                          setEditError(false);
-                        }}
-                        disabled={savingLead}
-                        className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium disabled:opacity-50"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </form>
-                )}
-                <span className="rounded-full bg-blue-50 px-3 py-1 text-xs text-blue-700">
-                  {leadsLoading
-                    ? "Loading"
-                    : leadsError
-                    ? "Unavailable"
-                    : `${filteredLeads.length} leads`}
-                </span>
-              </div>
-
-              {statusUpdateMessage && (
-                <p
-                  role={statusUpdateError ? "alert" : "status"}
-                  className={`mt-4 text-sm ${
-                    statusUpdateError ? "text-red-600" : "text-green-700"
-                  }`}
-                >
-                  {statusUpdateMessage}
-                </p>
-              )}
-
-              <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                <input
-                  type="search"
-                  aria-label="Search leads by customer name"
-                  placeholder="Search customer name..."
-                  value={searchText}
-                  onChange={(event) => setSearchText(event.target.value)}
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-500"
-                />
-
-                <select
-                  aria-label="Filter leads by status"
-                  value={statusFilter}
-                  onChange={(event) => setStatusFilter(event.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
-                >
-                  <option value="all">All statuses</option>
-                  <option value="new">New</option>
-                  <option value="contacted">Contacted</option>
-                  <option value="qualified">Qualified</option>
-                  <option value="quoted">Quoted</option>
-                  <option value="won">Won</option>
-                  <option value="lost">Lost</option>
-                </select>
-              </div>
-
-              <div className="mt-5 overflow-x-auto">
-                {leadsLoading ? (
-                  <p className="py-8 text-center text-sm text-slate-500">
-                    Loading leads…
-                  </p>
-                ) : leadsError ? (
-                  <p
-                    role="alert"
-                    className="py-8 text-center text-sm text-red-600"
-                  >
-                    Couldn't load leads. Check that the backend is running and
-                    try refreshing.
-                  </p>
-                ) : filteredLeads.length === 0 ? (
-                  <p className="py-8 text-center text-sm text-slate-500">
-                    {leads.length === 0
-                      ? "No leads yet. New leads will appear here when they're added to your CRM."
-                      : "No leads match your search and status filter."}
-                  </p>
-                ) : (
-                  <table className="w-full min-w-[480px] text-left text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-100 text-slate-500">
-                        <th className="py-3 pr-4 font-medium">Lead</th>
-                        <th className="py-3 pr-4 font-medium">ID</th>
-                        <th className="py-3 font-medium">Status</th>
-                        <th className="py-3 font-medium">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredLeads.map((lead) => (
-                        <tr
-                          key={lead.id}
-                          className="border-b border-slate-100 last:border-0"
-                        >
-                          <td className="py-4 pr-4 font-medium">
-                            {lead.customerName}
-                          </td>
-                          <td className="py-4 pr-4 text-slate-500">
-                            {lead.id}
-                          </td>
-                          <td className="py-4">
-                            <select
-                              aria-label={`Status for lead ${lead.id}`}
-                              value={lead.status}
-                              disabled={updatingLeadId === lead.id}
-                              onChange={(event) => {
-                                const nextStatus = event.target
-                                  .value as Lead["status"];
-                                void updateLeadStatus(lead.id, nextStatus);
-                              }}
-                              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm capitalize disabled:opacity-50"
-                            >
-                              <option value="new">New</option>
-                              <option value="contacted">Contacted</option>
-                              <option value="qualified">Qualified</option>
-                              <option value="quoted">Quoted</option>
-                              <option value="won">Won</option>
-                              <option value="lost">Lost</option>
-                            </select>
-                          </td>
-                          <td className="py-4">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingLead(lead);
-                                setEditCustomerName(lead.customerName);
-                                setEditCustomerEmail(lead.customerEmail ?? "");
-                                setEditCustomerPhone(lead.customerPhone ?? "");
-                                setEditNotes(lead.notes ?? "");
-                                setEditMessage("");
-                                setEditError(false);
-                              }}
-                              className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium hover:bg-slate-50"
-                            >
-                              Edit
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-                <p className="text-sm text-slate-500">
-                  Page {currentPage} of {Math.max(totalPages, 1)}
-                </p>
-
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    disabled={currentPage <= 1 || leadsLoading}
-                    onClick={() =>
-                      setCurrentPage((page) => Math.max(1, page - 1))
-                    }
-                    className="rounded-lg border border-slate-200 px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    Previous
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={currentPage >= totalPages || leadsLoading}
-                    onClick={() => setCurrentPage((page) => page + 1)}
-                    className="rounded-lg border border-slate-200 px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    Next
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            <section className="rounded-2xl border border-slate-200 bg-white p-6">
-              <h3 className="text-lg font-semibold">Flight requests</h3>
-              <p className="mt-1 text-sm text-slate-500">
-                Supported trip types
-              </p>
-
-              <div className="mt-5 space-y-3">
-                {["One-way", "Round-trip", "Multi-city"].map((trip) => (
-                  <div
-                    key={trip}
-                    className="flex items-center justify-between rounded-xl bg-slate-50 p-4"
-                  >
-                    <span className="text-sm font-medium">{trip}</span>
-                    <span className="text-slate-400" aria-hidden="true">
-                      →
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              <p className="mt-5 text-xs leading-5 text-slate-500">
-                These are visual placeholders. Flight requests and quotes will
-                be connected after authentication and API permissions are ready.
-              </p>
-            </section>
-          </div>
+          <LeadsSection
+            accessToken={accessToken}
+            initialLeadId={initialLeadId}
+            leads={leads}
+            leadsLoading={leadsLoading}
+            leadsError={leadsError}
+            openLeadEditor={openLeadEditor}
+            currentPage={currentPage}
+            totalPages={totalPages}
+            setCurrentPage={setCurrentPage}
+            editingLead={editingLead}
+            selectedLead={selectedLead}
+            setEditingLead={setEditingLead}
+            leadCustomer={leadCustomer}
+            leadCustomerLoading={leadCustomerLoading}
+            loadLeadCustomer={loadLeadCustomer}
+            newCustomerEmail={newCustomerEmail}
+            setNewCustomerEmail={setNewCustomerEmail}
+            newCustomerPhone={newCustomerPhone}
+            setNewCustomerPhone={setNewCustomerPhone}
+            pendingCustomerEmails={pendingCustomerEmails}
+            setPendingCustomerEmails={setPendingCustomerEmails}
+            pendingCustomerPhones={pendingCustomerPhones}
+            setPendingCustomerPhones={setPendingCustomerPhones}
+            removedContactIds={removedContactIds}
+            setRemovedContactIds={setRemovedContactIds}
+            editCustomerName={editCustomerName}
+            setEditCustomerName={setEditCustomerName}
+            editNotes={editNotes}
+            setEditNotes={setEditNotes}
+            editAdults={editAdults}
+            setEditAdults={setEditAdults}
+            editChildren={editChildren}
+            setEditChildren={setEditChildren}
+            editInfants={editInfants}
+            setEditInfants={setEditInfants}
+            editCabinClass={editCabinClass}
+            setEditCabinClass={setEditCabinClass}
+            editFlightSegments={editFlightSegments}
+            setEditFlightSegments={setEditFlightSegments}
+            editLocationOptions={editLocationOptions}
+            savingLead={savingLead}
+            saveLeadDetails={saveLeadDetails}
+            editMessage={editMessage}
+            editError={editError}
+            searchText={searchText}
+            setSearchText={setSearchText}
+            statusFilter={statusFilter}
+            setStatusFilter={setStatusFilter}
+            updateLeadStatus={updateLeadStatus}
+            updatingLeadId={updatingLeadId}
+            statusUpdateMessage={statusUpdateMessage}
+            statusUpdateError={statusUpdateError}
+            onCreated={() => {
+              setCurrentPage(1);
+              setLeadsRefreshKey((key) => key + 1);
+            }}
+          />
         )}
 
-        {activeSection === "Customers" ? (
-          <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-6">
-            {selectedClient ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setSelectedClient(null)}
-                  className="mb-5 rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50"
-                >
-                  ← Back to customers
-                </button>
-
-                <h3 className="text-xl font-semibold">
-                  {selectedClient.fullName}
-                </h3>
-
-                <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  <p className="text-sm text-slate-600">
-                    Email: {selectedClient.email || "—"}
-                  </p>
-                  <p className="text-sm text-slate-600">
-                    Phone: {selectedClient.phone || "—"}
-                  </p>
-                  <p className="text-sm text-slate-600">
-                    Client ID: {selectedClient.id}
-                  </p>
-                  <p className="text-sm text-slate-600">
-                    Total leads: {selectedClient.leadCount}
-                  </p>
-                </div>
-
-                <h4 className="mt-8 text-lg font-semibold">Travel requests</h4>
-
-                {selectedClient.leads.length === 0 ? (
-                  <p className="mt-3 text-sm text-slate-500">
-                    No travel requests found for this customer.
-                  </p>
-                ) : (
-                  <div className="mt-4 overflow-x-auto">
-                    <table className="w-full min-w-[700px] text-left text-sm">
-                      <thead>
-                        <tr className="border-b border-slate-200 text-slate-500">
-                          <th className="py-3 pr-4">Lead</th>
-                          <th className="py-3 pr-4">Route</th>
-                          <th className="py-3 pr-4">Cabin</th>
-                          <th className="py-3 pr-4">Departure</th>
-                          <th className="py-3 pr-4">Return</th>
-                          <th className="py-3 pr-4">Status</th>
-                          <th className="py-3 pr-4">Source</th>
-                          <th className="py-3">Contactability</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {selectedClient.leads.map((lead) => (
-                          <tr
-                            key={lead.id}
-                            className="border-b border-slate-100 last:border-0"
-                          >
-                            <td className="py-3 pr-4">#{lead.id}</td>
-                            <td className="py-3 pr-4">
-                              {lead.originCode || "—"} →{" "}
-                              {lead.destinationCode || "—"}
-                            </td>
-                            <td className="py-3 pr-4">
-                              {lead.cabinClass?.replaceAll("_", " ") || "—"}
-                            </td>
-                            <td className="py-3 pr-4">
-                              {lead.departureDate?.slice(0, 10) || "—"}
-                            </td>
-                            <td className="py-3 pr-4">
-                              {lead.returnDate?.slice(0, 10) || "One-way"}
-                            </td>
-                            <td className="py-3 pr-4">{lead.status}</td>
-                            <td className="py-3 pr-4">{lead.source}</td>
-                            <td className="py-3">{lead.contactability}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </>
-            ) : (
-              <>
-                <h3 className="text-xl font-semibold">Customers</h3>
-                <p className="mt-1 text-sm text-slate-500">
-                  Search customers and review their linked travel requests.
-                </p>
-
-                <input
-                  type="search"
-                  aria-label="Search customers"
-                  placeholder="Search name, email, or phone..."
-                  value={clientsSearch}
-                  onChange={(event) => {
-                    setClientsPage(1);
-                    setClientsSearch(event.target.value);
-                  }}
-                  className="mt-5 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm sm:max-w-md"
-                />
-
-                {clientsLoading && (
-                  <p className="py-6 text-sm text-slate-500">
-                    Loading customers…
-                  </p>
-                )}
-
-                {clientsError && (
-                  <p role="alert" className="py-6 text-sm text-red-600">
-                    {clientsError}
-                  </p>
-                )}
-
-                {!clientsLoading && !clientsError && (
-                  <>
-                    <p className="mt-4 text-sm text-slate-500">
-                      {clientsTotal} customer{clientsTotal === 1 ? "" : "s"}{" "}
-                      found
-                    </p>
-
-                    <div className="mt-3 overflow-x-auto">
-                      <table className="w-full min-w-[560px] text-left text-sm">
-                        <thead>
-                          <tr className="border-b border-slate-200 text-slate-500">
-                            <th className="py-3 pr-4">Name</th>
-                            <th className="py-3 pr-4">Email</th>
-                            <th className="py-3 pr-4">Phone</th>
-                            <th className="py-3 pr-4">Leads</th>
-                            <th className="py-3">Action</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {clients.map((client) => (
-                            <tr
-                              key={client.id}
-                              className="border-b border-slate-100 last:border-0"
-                            >
-                              <td className="py-4 pr-4 font-medium">
-                                {client.fullName}
-                              </td>
-                              <td className="py-4 pr-4">
-                                {client.email || "—"}
-                              </td>
-                              <td className="py-4 pr-4">
-                                {client.phone || "—"}
-                              </td>
-                              <td className="py-4 pr-4">{client.leadCount}</td>
-                              <td className="py-4">
-                                <button
-                                  type="button"
-                                  onClick={() => void openClient(client.id)}
-                                  className="rounded-lg border border-slate-200 px-3 py-2 hover:bg-slate-50"
-                                >
-                                  View
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-
-                      {clients.length === 0 && (
-                        <p className="py-8 text-center text-sm text-slate-500">
-                          No customers match your search.
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
-                      <p className="text-sm text-slate-500">
-                        Page {clientsPage} of {Math.max(clientsTotalPages, 1)}
-                      </p>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          disabled={clientsPage <= 1}
-                          onClick={() =>
-                            setClientsPage((page) => Math.max(1, page - 1))
-                          }
-                          className="rounded-lg border border-slate-200 px-3 py-2 text-sm disabled:opacity-40"
-                        >
-                          Previous
-                        </button>
-                        <button
-                          type="button"
-                          disabled={
-                            clientsPage >= clientsTotalPages ||
-                            clientsTotalPages === 0
-                          }
-                          onClick={() => setClientsPage((page) => page + 1)}
-                          className="rounded-lg border border-slate-200 px-3 py-2 text-sm disabled:opacity-40"
-                        >
-                          Next
-                        </button>
-                      </div>
-                    </div>
-                  </>
-                )}
-
-                {clientDetailsLoading && (
-                  <p role="status" className="mt-4 text-sm text-slate-500">
-                    Loading customer details…
-                  </p>
-                )}
-
-                {clientDetailsError && (
-                  <p role="alert" className="mt-4 text-sm text-red-600">
-                    {clientDetailsError}
-                  </p>
-                )}
-              </>
-            )}
+        {activeSection === "Customers" && currentUser?.role === "admin" ? (
+          <CustomersSection
+            clients={clients}
+            clientsPage={clientsPage}
+            clientsTotalPages={clientsTotalPages}
+            clientsTotal={clientsTotal}
+            clientsSearch={clientsSearch}
+            clientsLoading={clientsLoading}
+            clientsError={clientsError}
+            setClientsPage={setClientsPage}
+            setClientsSearch={setClientsSearch}
+            selectedClient={selectedClient}
+            setSelectedClient={setSelectedClient}
+            clientDetailsLoading={clientDetailsLoading}
+            clientDetailsError={clientDetailsError}
+            openClient={openClient}
+          />
+        ) : activeSection === "Users" ? (
+          <section className="mt-8">
+            <UsersManagement accessToken={accessToken} />
           </section>
-            ) : activeSection === "Users" ? (
-              <section className="mt-8">
-                <UsersManagement accessToken={accessToken} />
-              </section>
-            ) : (
-              ["Flight Requests", "Quotes"].includes(activeSection) && (
-                <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-8">
-                  <h3 className="text-xl font-semibold">{activeSection}</h3>
-                  <p className="mt-2 text-sm text-slate-600">
-                    This section is ready for its features to be added.
-                  </p>
-                </section>
-              )
-            )}
+        ) : null}
 
         <footer className="mt-8 border-t border-slate-200 py-5 text-xs text-slate-500">
           Travel CRM · Initial dashboard prototype

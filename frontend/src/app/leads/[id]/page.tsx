@@ -1,17 +1,21 @@
-
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import CrmDashboard from "../CrmDashboard";
-import BackendStatus from "../BackendStatus";
-import type { AuthUser } from "../LoginForm";
+import { Suspense, useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import CrmDashboard from "../../CrmDashboard";
+import BackendStatus from "../../BackendStatus";
+import type { AuthUser } from "../../LoginForm";
 
-export default function QuotesPage() {
+
+function LeadWorkspaceContent() {
   const router = useRouter();
+  const params = useParams<{ id: string }>();
+
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
+
+  const leadId = Number(params.id);
 
   useEffect(() => {
     const token = sessionStorage.getItem("accessToken");
@@ -49,6 +53,10 @@ export default function QuotesPage() {
     router.replace("/");
   }
 
+  if (!Number.isSafeInteger(leadId) || leadId <= 0) {
+    return <p className="p-8">Invalid Lead ID.</p>;
+  }
+
   if (checkingSession || !accessToken || !currentUser) {
     return null;
   }
@@ -59,7 +67,8 @@ export default function QuotesPage() {
         accessToken={accessToken}
         currentUser={currentUser}
         onLogout={handleLogout}
-        initialSection="Quotes"
+        initialSection="Leads"
+        initialLeadId={leadId}
       />
 
       <div className="fixed bottom-4 right-4 z-50">
@@ -68,3 +77,12 @@ export default function QuotesPage() {
     </>
   );
 }
+
+export default function LeadWorkspacePage() {
+  return (
+    <Suspense fallback={null}>
+      <LeadWorkspaceContent />
+    </Suspense>
+  );
+}
+

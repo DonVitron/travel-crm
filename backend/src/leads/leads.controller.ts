@@ -56,6 +56,14 @@ export class LeadsController {
     return this.leadsService.list(req.user, parsePage(pageParam));
   }
 
+  @Get(':id')
+  getById(
+    @Param('id') id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.leadsService.getById(req.user, parseLeadId(id));
+  }
+
   @Post()
   create(@Req() req: AuthenticatedRequest, @Body() body: LeadFieldsBody) {
     return this.leadsService.create(req.user, body);
@@ -100,5 +108,18 @@ export class LeadsController {
     @Req() req: AuthenticatedRequest,
   ) {
     return this.leadsService.updateDetails(req.user, parseLeadId(id), body);
+  }
+
+  @Patch(':id/flight-details')
+  updateFlightDetails(
+    @Param('id') id: string,
+    @Body() body: { flightDetails?: unknown },
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.leadsService.updateFlightDetails(
+      req.user,
+      parseLeadId(id),
+      body?.flightDetails,
+    );
   }
 }
