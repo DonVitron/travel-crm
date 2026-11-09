@@ -1,14 +1,18 @@
 ﻿"use client";
 
 import { useEffect, useState } from "react";
+import { Moon, Sun, UserRound, LogOut } from "lucide-react";
 import { usePathname } from "next/navigation";
 import LeadPool from "./LeadPool";
 import type { AuthUser } from "./LoginForm";
 import UsersManagement from "./UsersManagement";
 import CrmSidebar, { sectionRoutes } from "./components/CrmSidebar";
+import AirlinesSettings from "./components/AirlinesSettings";
+import { useTheme } from "./ThemeProvider";
 import LeadsSection, {
   type Lead,
   type LeadCustomer,
+  type FlightOption,
 } from "./components/LeadsSection";
 import CustomersSection, {
   type Client,
@@ -73,6 +77,7 @@ export default function CrmDashboard({
   initialLeadId,
 }: CrmDashboardProps) {
   const pathname = usePathname();
+  const { theme, setTheme } = useTheme();
 
   const [leads, setLeads] = useState<Lead[]>([]);
 
@@ -112,6 +117,9 @@ export default function CrmDashboard({
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(0);
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
+  const [flightOptions, setFlightOptions] = useState<FlightOption[]>([]);
+  const [flightOptionsLoading, setFlightOptionsLoading] = useState(false);
+  const [flightOptionsError, setFlightOptionsError] = useState("");
   const [editingLead, setEditingLead] = useState<Lead | null>(null);
   const [leadCustomer, setLeadCustomer] =
   useState<LeadCustomer | null>(null);
@@ -256,6 +264,103 @@ export default function CrmDashboard({
     }
   }
 
+  async function loadFlightOptions(leadId: number) {
+    setFlightOptionsLoading(true);
+    setFlightOptionsError("");
+    setFlightOptions([]);
+
+    try {
+      const response = await fetch(
+        `${API_URL}/leads/${leadId}/flight-options`,
+        {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+          cache: "no-store",
+        }
+      );
+
+      const result = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(
+          result?.message || "Could not load Flight Options."
+        );
+      }
+
+      setFlightOptions(result.data ?? []);
+    } catch (error) {
+      setFlightOptionsError(
+        error instanceof Error
+          ? error.message
+          : "Could not load Flight Options."
+      );
+    } finally {
+      setFlightOptionsLoading(false);
+    }
+  }
+
+  async function saveFlightOption(
+    leadId: number,
+    body: {
+      jsonText: string;
+      adultNetPrice: number;
+      adultSellingPrice: number;
+    },
+    optionId?: number
+  ) {
+    const url = optionId
+      ? `${API_URL}/leads/${leadId}/flight-options/${optionId}`
+      : `${API_URL}/leads/${leadId}/flight-options`;
+
+    const response = await fetch(url, {
+      method: optionId ? "PATCH" : "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+
+    const result = await response.json().catch(() => null);
+
+    if (!response.ok) {
+      throw new Error(
+        result?.message || "Could not save Flight Option."
+      );
+    }
+
+    await loadFlightOptions(leadId);
+  }
+
+  async function sendFlightOptionQuote(
+    leadId: number,
+    optionId: number,
+    recipientEmail: string,
+  ) {
+    const response = await fetch(
+      `${API_URL}/leads/${leadId}/flight-options/${optionId}/send-quote`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ recipientEmail }),
+      },
+    );
+
+    const result = await response.json().catch(() => null);
+
+    if (!response.ok) {
+      throw new Error(
+        result?.message || "Could not send the flight quote.",
+      );
+    }
+
+    return result;
+  }
+
   async function loadLeadWorkspace(leadId: number) {
     setSelectedLead(null);
     setLeadCustomer(null);
@@ -285,6 +390,7 @@ export default function CrmDashboard({
       setEditNotes(lead.notes ?? "");
 
       await loadLeadCustomer(leadId);
+      await loadFlightOptions(leadId);
     } catch (error) {
       setLeadCustomerError(
         error instanceof Error ? error.message : "Could not load this Lead."
@@ -292,7 +398,6 @@ export default function CrmDashboard({
     }
   }
 
-  
   async function openLeadEditor(leadId: number) {
     setEditMessage("");
     setEditError(false);
@@ -639,157 +744,204 @@ export default function CrmDashboard({
   }, [activeSection, accessToken, clientsPage, clientsSearch]);
 
   return (
-    <main className="min-h-screen bg-slate-50 text-slate-900 md:flex">
-      <CrmSidebar
-        activeSection={activeSection}
-        currentUser={currentUser}
-        onLogout={onLogout}
-      />
+    <main className="min-h-screen bg-[var(--background)] text-[var(--foreground)] lg:flex">
+<CrmSidebar
+  activeSection={activeSection}
+  currentUser={currentUser}
+/>
 
-      <section className="min-w-0 flex-1 p-5 md:p-8">
-        <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-sm text-slate-500">Workspace / Dashboard</p>
-            <h2 className="mt-2 text-3xl font-bold tracking-tight">
-              {activeSection === "Dashboard" ? "Overview" : activeSection}
-            </h2>
-            <p className="mt-2 text-sm text-slate-600">
-              Your agency activity at a glance.
-            </p>
-          </div>
+      <div className="flex min-w-0 flex-1 flex-col">
 
-          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            Demo dashboard · Sample data
-          </div>
-        </header>
 
-        {activeSection === "Dashboard" && (
-          <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {stats.map((stat) => (
-              <article
-                key={stat.label}
-                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-              >
-                <p className="text-sm text-slate-500">{stat.label}</p>
-                <p className="mt-3 text-3xl font-bold">
-                  {stat.label === "Total Leads"
-                    ? totalLeadsError
-                      ? "Unavailable"
-                      : totalLeads === null
-                      ? "…"
-                      : totalLeads
-                    : stat.value}
-                </p>
-                <p className="mt-2 text-xs text-slate-400">
-                  {stat.label === "Total Leads"
-                    ? totalLeadsError
-                      ? "Could not load count"
-                      : "Live database count"
-                    : stat.note}
-                </p>
-              </article>
-            ))}
-          </div>
-        )}
+<div className="sticky top-0 z-40 flex min-h-20 items-center justify-end border-b border-[var(--border)] bg-[var(--surface)] px-6 py-4 shadow-sm">
+  <div className="flex items-center gap-3">
+    <button
+      type="button"
+      onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+      title={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
+      aria-label="Toggle theme"
+      className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border)] text-[var(--accent)] transition hover:bg-[#D4AF37]/15"
+    >
+      {theme === "light" ? <Moon size={20} /> : <Sun size={20} />}
+    </button>
 
-        {activeSection === "Lead Pool" && (
-          <LeadPool
-            accessToken={accessToken}
-            onClaimed={() => {
-              setCurrentPage(1);
-              setLeadsRefreshKey((key) => key + 1);
-            }}
-          />
-        )}
+    <button
+      type="button"
+      title="Profile"
+      aria-label="Profile"
+      className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border)] text-[var(--accent)] transition hover:bg-[#D4AF37]/15"
+    >
+      <UserRound size={20} />
+    </button>
 
-        {activeSection === "Leads" && (
-          <LeadsSection
-            accessToken={accessToken}
-            initialLeadId={initialLeadId}
-            leads={leads}
-            leadsLoading={leadsLoading}
-            leadsError={leadsError}
-            openLeadEditor={openLeadEditor}
-            currentPage={currentPage}
-            totalPages={totalPages}
-            setCurrentPage={setCurrentPage}
-            editingLead={editingLead}
-            selectedLead={selectedLead}
-            setEditingLead={setEditingLead}
-            leadCustomer={leadCustomer}
-            leadCustomerLoading={leadCustomerLoading}
-            loadLeadCustomer={loadLeadCustomer}
-            newCustomerEmail={newCustomerEmail}
-            setNewCustomerEmail={setNewCustomerEmail}
-            newCustomerPhone={newCustomerPhone}
-            setNewCustomerPhone={setNewCustomerPhone}
-            pendingCustomerEmails={pendingCustomerEmails}
-            setPendingCustomerEmails={setPendingCustomerEmails}
-            pendingCustomerPhones={pendingCustomerPhones}
-            setPendingCustomerPhones={setPendingCustomerPhones}
-            removedContactIds={removedContactIds}
-            setRemovedContactIds={setRemovedContactIds}
-            editCustomerName={editCustomerName}
-            setEditCustomerName={setEditCustomerName}
-            editNotes={editNotes}
-            setEditNotes={setEditNotes}
-            editAdults={editAdults}
-            setEditAdults={setEditAdults}
-            editChildren={editChildren}
-            setEditChildren={setEditChildren}
-            editInfants={editInfants}
-            setEditInfants={setEditInfants}
-            editCabinClass={editCabinClass}
-            setEditCabinClass={setEditCabinClass}
-            editFlightSegments={editFlightSegments}
-            setEditFlightSegments={setEditFlightSegments}
-            editLocationOptions={editLocationOptions}
-            savingLead={savingLead}
-            saveLeadDetails={saveLeadDetails}
-            editMessage={editMessage}
-            editError={editError}
-            searchText={searchText}
-            setSearchText={setSearchText}
-            statusFilter={statusFilter}
-            setStatusFilter={setStatusFilter}
-            updateLeadStatus={updateLeadStatus}
-            updatingLeadId={updatingLeadId}
-            statusUpdateMessage={statusUpdateMessage}
-            statusUpdateError={statusUpdateError}
-            onCreated={() => {
-              setCurrentPage(1);
-              setLeadsRefreshKey((key) => key + 1);
-            }}
-          />
-        )}
+    <button
+      type="button"
+      onClick={onLogout}
+      title="Sign out"
+      aria-label="Sign out"
+      className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border)] text-[var(--accent)] transition hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-400"
+    >
+      <LogOut size={20} />
+    </button>
+  </div>
+</div>
 
-        {activeSection === "Customers" && currentUser?.role === "admin" ? (
-          <CustomersSection
-            clients={clients}
-            clientsPage={clientsPage}
-            clientsTotalPages={clientsTotalPages}
-            clientsTotal={clientsTotal}
-            clientsSearch={clientsSearch}
-            clientsLoading={clientsLoading}
-            clientsError={clientsError}
-            setClientsPage={setClientsPage}
-            setClientsSearch={setClientsSearch}
-            selectedClient={selectedClient}
-            setSelectedClient={setSelectedClient}
-            clientDetailsLoading={clientDetailsLoading}
-            clientDetailsError={clientDetailsError}
-            openClient={openClient}
-          />
-        ) : activeSection === "Users" ? (
-          <section className="mt-8">
-            <UsersManagement accessToken={accessToken} />
-          </section>
-        ) : null}
 
-        <footer className="mt-8 border-t border-slate-200 py-5 text-xs text-slate-500">
-          Travel CRM · Initial dashboard prototype
-        </footer>
-      </section>
+
+        <section className="min-w-0 flex-1 p-5 md:p-8">
+          <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm text-[var(--secondary)]">Workspace / Dashboard</p>
+              <h2 className="mt-2 text-3xl font-bold tracking-tight">
+                {activeSection === "Dashboard" ? "Overview" : activeSection}
+              </h2>
+              <p className="mt-2 text-sm text-[var(--secondary)]">
+                Your agency activity at a glance.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-[#D4AF37]/30 bg-[#D4AF37]/10 px-4 py-3 text-sm text-[var(--foreground)]">
+              Demo dashboard · Sample data
+            </div>
+          </header>
+
+          {activeSection === "Dashboard" && (
+            <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {stats.map((stat) => (
+                <article
+                  key={stat.label}
+                  className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm"
+                >
+                  <p className="text-sm text-[var(--secondary)]">{stat.label}</p>
+                  <p className="mt-3 text-3xl font-bold">
+                    {stat.label === "Total Leads"
+                      ? totalLeadsError
+                        ? "Unavailable"
+                        : totalLeads === null
+                        ? "…"
+                        : totalLeads
+                      : stat.value}
+                  </p>
+                  <p className="mt-2 text-xs text-[var(--secondary)]">
+                    {stat.label === "Total Leads"
+                      ? totalLeadsError
+                        ? "Could not load count"
+                        : "Live database count"
+                      : stat.note}
+                  </p>
+                </article>
+              ))}
+            </div>
+          )}
+
+          {activeSection === "Lead Pool" && (
+            <LeadPool
+              accessToken={accessToken}
+              onClaimed={() => {
+                setCurrentPage(1);
+                setLeadsRefreshKey((key) => key + 1);
+              }}
+            />
+          )}
+
+          {activeSection === "Leads" && (
+            <LeadsSection
+              accessToken={accessToken}
+              initialLeadId={initialLeadId}
+              leads={leads}
+              leadsLoading={leadsLoading}
+              leadsError={leadsError}
+              openLeadEditor={openLeadEditor}
+              currentPage={currentPage}
+              totalPages={totalPages}
+              setCurrentPage={setCurrentPage}
+              editingLead={editingLead}
+              selectedLead={selectedLead}
+              flightOptions={flightOptions}
+              flightOptionsLoading={flightOptionsLoading}
+              flightOptionsError={flightOptionsError}
+              saveFlightOption={saveFlightOption}
+              sendFlightOptionQuote={sendFlightOptionQuote}
+              setEditingLead={setEditingLead}
+              leadCustomer={leadCustomer}
+              leadCustomerLoading={leadCustomerLoading}
+              loadLeadCustomer={loadLeadCustomer}
+              newCustomerEmail={newCustomerEmail}
+              setNewCustomerEmail={setNewCustomerEmail}
+              newCustomerPhone={newCustomerPhone}
+              setNewCustomerPhone={setNewCustomerPhone}
+              pendingCustomerEmails={pendingCustomerEmails}
+              setPendingCustomerEmails={setPendingCustomerEmails}
+              pendingCustomerPhones={pendingCustomerPhones}
+              setPendingCustomerPhones={setPendingCustomerPhones}
+              removedContactIds={removedContactIds}
+              setRemovedContactIds={setRemovedContactIds}
+              editCustomerName={editCustomerName}
+              setEditCustomerName={setEditCustomerName}
+              editNotes={editNotes}
+              setEditNotes={setEditNotes}
+              editAdults={editAdults}
+              setEditAdults={setEditAdults}
+              editChildren={editChildren}
+              setEditChildren={setEditChildren}
+              editInfants={editInfants}
+              setEditInfants={setEditInfants}
+              editCabinClass={editCabinClass}
+              setEditCabinClass={setEditCabinClass}
+              editFlightSegments={editFlightSegments}
+              setEditFlightSegments={setEditFlightSegments}
+              editLocationOptions={editLocationOptions}
+              savingLead={savingLead}
+              saveLeadDetails={saveLeadDetails}
+              editMessage={editMessage}
+              editError={editError}
+              searchText={searchText}
+              setSearchText={setSearchText}
+              statusFilter={statusFilter}
+              setStatusFilter={setStatusFilter}
+              updateLeadStatus={updateLeadStatus}
+              updatingLeadId={updatingLeadId}
+              statusUpdateMessage={statusUpdateMessage}
+              statusUpdateError={statusUpdateError}
+              onCreated={() => {
+                setCurrentPage(1);
+                setLeadsRefreshKey((key) => key + 1);
+              }}
+            />
+          )}
+
+          {activeSection === "Customers" && currentUser?.role === "admin" ? (
+            <CustomersSection
+              clients={clients}
+              clientsPage={clientsPage}
+              clientsTotalPages={clientsTotalPages}
+              clientsTotal={clientsTotal}
+              clientsSearch={clientsSearch}
+              clientsLoading={clientsLoading}
+              clientsError={clientsError}
+              setClientsPage={setClientsPage}
+              setClientsSearch={setClientsSearch}
+              selectedClient={selectedClient}
+              setSelectedClient={setSelectedClient}
+              clientDetailsLoading={clientDetailsLoading}
+              clientDetailsError={clientDetailsError}
+              openClient={openClient}
+            />
+          ) : activeSection === "Users" && currentUser?.role === "admin" ? (
+            <section className="mt-8">
+              <UsersManagement accessToken={accessToken} />
+            </section>
+          ) : activeSection === "Settings" &&
+            currentUser?.id === "1" &&
+            currentUser?.role === "admin" ? (
+            <AirlinesSettings accessToken={accessToken} />
+          ) : null}
+
+          <footer className="mt-8 border-t border-slate-200 py-5 text-xs text-slate-500">
+            Travel CRM · Initial dashboard prototype
+          </footer>
+        </section>
+      </div>
     </main>
   );
 }

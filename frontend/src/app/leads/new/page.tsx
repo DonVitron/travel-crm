@@ -58,11 +58,10 @@ export default function CreateLeadPage() {
   return (
     <>
       <div className="min-h-screen bg-slate-50 lg:flex">
-        <CrmSidebar
-          activeSection="Leads"
-          currentUser={currentUser}
-          onLogout={handleLogout}
-        />
+<CrmSidebar
+  activeSection="Leads"
+  currentUser={currentUser}
+/>
 
         <main className="min-w-0 flex-1 p-5 lg:p-8">
           <div className="mx-auto max-w-5xl">

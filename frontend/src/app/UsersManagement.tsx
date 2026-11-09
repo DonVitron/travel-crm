@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
@@ -52,6 +51,7 @@ export default function UsersManagement({
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [smtpPassword, setSmtpPassword] = useState("");
   const [department, setDepartment] = useState("");
   const [isManager, setIsManager] = useState(false);
 
@@ -59,6 +59,7 @@ export default function UsersManagement({
   const [createMessage, setCreateMessage] = useState("");
   const [createError, setCreateError] = useState(false);
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null);
+  const [editingSmtpPassword, setEditingSmtpPassword] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
   const [editMessage, setEditMessage] = useState("");
   const [editError, setEditError] = useState(false);
@@ -144,6 +145,7 @@ export default function UsersManagement({
           fullName,
           email,
           password,
+          smtpPassword,
           department: department || null,
           isManager,
         }),
@@ -158,6 +160,7 @@ export default function UsersManagement({
       setFullName("");
       setEmail("");
       setPassword("");
+      setSmtpPassword("");
       setDepartment("");
       setIsManager(false);
 
@@ -197,6 +200,7 @@ async function updateAgent(event: FormEvent<HTMLFormElement>) {
           fullName: editingAgent.fullName,
           email: editingAgent.email,
           department: editingAgent.department,
+          smtpPassword: editingSmtpPassword,
           isManager:
             editingAgent.isManager === true ||
             Number(editingAgent.isManager) === 1,
@@ -317,10 +321,10 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
   return (
     <div className="mt-8 space-y-6">
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-sm">
         <div className="mb-5">
           <h3 className="text-xl font-semibold">Create Agent</h3>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1 text-sm text-[var(--secondary)]">
             Create a new employee account for your travel agency.
           </p>
         </div>
@@ -335,7 +339,7 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
               value={fullName}
               onChange={(event) => setFullName(event.target.value)}
               placeholder="Agent full name"
-              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2"
+              className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2"
             />
           </label>
 
@@ -348,8 +352,26 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               placeholder="agent@example.com"
-              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2"
+              className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2"
             />
+          </label>
+
+          <label className="text-sm font-medium">
+            SMTP mailbox password
+            <input
+              required
+              type="password"
+              minLength={1}
+              maxLength={128}
+              autoComplete="new-password"
+              value={smtpPassword}
+              onChange={(event) => setSmtpPassword(event.target.value)}
+              placeholder="cPanel mailbox password"
+              className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2"
+            />
+            <span className="mt-1 block text-xs font-normal text-[var(--secondary)]">
+              Used only to send quotes from this Agent's email account. This is not the CRM login password.
+            </span>
           </label>
 
           <label className="text-sm font-medium">
@@ -362,7 +384,7 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               placeholder="At least 12 characters"
-              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2"
+              className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2"
             />
           </label>
 
@@ -373,7 +395,7 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
               value={department}
               onChange={(event) => setDepartment(event.target.value)}
               placeholder="e.g. ticketing"
-              className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2"
+              className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2"
             />
           </label>
 
@@ -410,7 +432,7 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
         </form>
       </section>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-sm">
 
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
@@ -425,7 +447,7 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
     {statusMessage}
   </p>
 )}
-            <p className="mt-1 text-sm text-slate-500">
+            <p className="mt-1 text-sm text-[var(--secondary)]">
               Manage your agency employee accounts.
             </p>
           </div>
@@ -433,7 +455,7 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
           <button
             type="button"
             onClick={() => setRefreshKey((key) => key + 1)}
-            className="rounded-lg border border-slate-200 px-4 py-2 text-sm hover:bg-slate-50"
+            className="rounded-lg border border-[var(--border)] px-4 py-2 text-sm hover:bg-[var(--surface-hover)]"
           >
             Refresh
           </button>
@@ -445,11 +467,11 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
           onChange={(event) => setSearch(event.target.value)}
           placeholder="Search by name, email, or department..."
           aria-label="Search employees"
-          className="mt-5 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+          className="mt-5 w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
         />
 
         {loading && (
-          <p className="py-8 text-sm text-slate-500">
+          <p className="py-8 text-sm text-[var(--secondary)]">
             Loading employees...
           </p>
         )}
@@ -462,14 +484,14 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
 
         {!loading && !error && (
           <>
-            <p className="mt-4 text-sm text-slate-500">
+            <p className="mt-4 text-sm text-[var(--secondary)]">
               {agents.length} employee{agents.length === 1 ? "" : "s"} found
             </p>
 
             <div className="mt-4 overflow-x-auto">
               <table className="w-full min-w-[750px] text-left text-sm">
                 <thead>
-                  <tr className="border-b border-slate-200 text-slate-500">
+                  <tr className="border-b border-[var(--border)] text-[var(--secondary)]">
                     <th className="py-3 pr-4">Employee</th>
                     <th className="py-3 pr-4">Department</th>
                     <th className="py-3 pr-4">Role</th>
@@ -483,11 +505,11 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
                   {agents.map((agent) => (
                     <tr
                       key={agent.id}
-                      className="border-b border-slate-100 last:border-0"
+                      className="border-b border-[var(--border)] last:border-0"
                     >
                       <td className="py-4 pr-4">
                         <p className="font-medium">{agent.fullName}</p>
-                        <p className="mt-1 text-xs text-slate-500">
+                        <p className="mt-1 text-xs text-[var(--secondary)]">
                           {agent.email}
                         </p>
                       </td>
@@ -523,10 +545,11 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
                                 type="button"
                                 onClick={() => {
                                 setEditingAgent({ ...agent });
+                                setEditingSmtpPassword("");
                                 setEditMessage("");
                                 setEditError(false);
                                 }}
-                                className="rounded-lg border border-slate-200 px-3 py-2 hover:bg-slate-50"
+                                className="rounded-lg border border-[var(--border)] px-3 py-2 hover:bg-[var(--surface-hover)]"
                             >
                                 Edit
                             </button>
@@ -534,7 +557,7 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
                                 type="button"
                                 disabled={statusUpdatingId === String(agent.id)}
                                 onClick={() => toggleAgentStatus(agent)}
-                                className="ml-2 rounded-lg border border-slate-200 px-3 py-2 hover:bg-slate-50 disabled:opacity-50"
+                                className="ml-2 rounded-lg border border-[var(--border)] px-3 py-2 hover:bg-[var(--surface-hover)] disabled:opacity-50"
                                 >
                                 {statusUpdatingId === String(agent.id)
                                     ? "Updating..."
@@ -550,7 +573,7 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
                                     setPasswordMessage("");
                                     setPasswordError(false);
                                 }}
-                                className="ml-2 rounded-lg border border-slate-200 px-3 py-2 hover:bg-slate-50"
+                                className="ml-2 rounded-lg border border-[var(--border)] px-3 py-2 hover:bg-[var(--surface-hover)]"
                                 >
                                 Reset Password
                             </button>
@@ -561,7 +584,7 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
               </table>
 
               {agents.length === 0 && (
-                <p className="py-8 text-center text-sm text-slate-500">
+                <p className="py-8 text-center text-sm text-[var(--secondary)]">
                   No employees found.
                 </p>
               )}
@@ -571,7 +594,7 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
       </section>
 
       {editingAgent && (
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-sm">
           <h3 className="text-xl font-semibold">Edit Employee</h3>
 
           <form onSubmit={updateAgent} className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -588,7 +611,7 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
                       : current
                   )
                 }
-                className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2"
+                className="mt-2 w-full rounded-lg border border-[var(--border)] px-3 py-2"
               />
             </label>
 
@@ -606,8 +629,27 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
                       : current
                   )
                 }
-                className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2"
+                className="mt-2 w-full rounded-lg border border-[var(--border)] px-3 py-2"
               />
+            </label>
+
+            <label className="block text-sm font-medium">
+              SMTP mailbox password
+              <input
+                type="password"
+                minLength={1}
+                maxLength={128}
+                autoComplete="new-password"
+                value={editingSmtpPassword}
+                onChange={(event) =>
+                  setEditingSmtpPassword(event.target.value)
+                }
+                placeholder="Leave blank to keep the current password"
+                className="mt-2 w-full rounded-lg border border-[var(--border)] px-3 py-2"
+              />
+              <span className="mt-1 block text-xs font-normal text-[var(--secondary)]">
+                Enter a new cPanel mailbox password only when changing it.
+              </span>
             </label>
 
             <label className="block text-sm font-medium">
@@ -625,7 +667,7 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
                       : current
                   )
                 }
-                className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2"
+                className="mt-2 w-full rounded-lg border border-[var(--border)] px-3 py-2"
               />
             </label>
 
@@ -673,7 +715,7 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
                   setEditingAgent(null);
                   setEditMessage("");
                 }}
-                className="rounded-lg border border-slate-300 px-5 py-2"
+                className="rounded-lg border border-[var(--border)] px-5 py-2"
               >
                 Cancel
               </button>
@@ -682,7 +724,7 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
         </section>
       )}
       {resettingAgent && (
-  <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+  <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-sm">
     <h3 className="text-xl font-semibold">
       Reset Password — {resettingAgent.fullName}
     </h3>
@@ -701,11 +743,11 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
           autoComplete="new-password"
           value={newPassword}
           onChange={(event) => setNewPassword(event.target.value)}
-          className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2"
+          className="mt-2 w-full rounded-lg border border-[var(--border)] px-3 py-2"
         />
       </label>
 
-      <p className="text-xs text-slate-500">
+      <p className="text-xs text-[var(--secondary)]">
         Password must contain between 12 and 128 characters.
       </p>
 
@@ -736,7 +778,7 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
             setNewPassword("");
             setPasswordMessage("");
           }}
-          className="rounded-lg border border-slate-300 px-5 py-2"
+          className="rounded-lg border border-[var(--border)] px-5 py-2"
         >
           Cancel
         </button>

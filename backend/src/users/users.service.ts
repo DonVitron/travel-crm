@@ -7,6 +7,7 @@ import {
 import { DataSource } from 'typeorm';
 import bcrypt from 'bcryptjs';
 import { ConfigService } from '@nestjs/config';
+import { SmtpCryptoService } from './smtp-crypto.js';
 
 type UserRow = {
   id: string | number | bigint;
@@ -21,9 +22,10 @@ type UserRow = {
 
 @Injectable()
 export class UsersService {
-  constructor(
+ constructor(
   private readonly dataSource: DataSource,
   private readonly config: ConfigService,
+  private readonly smtpCrypto: SmtpCryptoService,
 ) {}  
 
   private normalizeEmail(value: unknown): string {
@@ -177,6 +179,8 @@ if (
     const email = this.normalizeEmail(body.email);
     const fullName = this.normalizeFullName(body.fullName);
     const password = this.normalizePassword(body.password);
+    const smtpPassword = this.normalizePassword(body.smtpPassword);
+    const smtpPasswordEncrypted = this.smtpCrypto.encrypt(smtpPassword);
     const department = this.normalizeDepartment(body.department);
     const isManager =
       body.isManager === undefined
@@ -196,27 +200,29 @@ if (
 
     try {
       const result = await this.dataSource.query(
-        `
-        INSERT INTO users (
-          email,
-          password_hash,
-          full_name,
-          role,
-          status,
-          department,
-          is_manager,
-          created_at,
-          updated_at
-        )
-        VALUES (?, ?, ?, 'agent', 'active', ?, ?, NOW(), NOW())
-        `,
-        [
-          email,
-          passwordHash,
-          fullName,
-          department,
-          isManager ? 1 : 0,
-        ],
+              `
+      INSERT INTO users (
+        email,
+        password_hash,
+        smtp_password_encrypted,
+        full_name,
+        role,
+        status,
+        department,
+        is_manager,
+        created_at,
+        updated_at
+      )
+      VALUES (?, ?, ?, ?, 'agent', 'active', ?, ?, NOW(), NOW())
+      `,
+      [
+        email,
+        passwordHash,
+        smtpPasswordEncrypted,
+        fullName,
+        department,
+        isManager ? 1 : 0,
+      ],
       );
 
       return this.findAgent(String(result.insertId));
@@ -243,6 +249,7 @@ if (
       'fullName',
       'department',
       'isManager',
+      'smtpPassword',
     ];
 
     if (
@@ -274,6 +281,17 @@ if (
       parameters.push(
         this.normalizeManager(body.isManager) ? 1 : 0,
       );
+    }
+
+    if (
+      body.smtpPassword !== undefined &&
+      body.smtpPassword !== ''
+    ) {
+      const smtpPassword = this.normalizePassword(body.smtpPassword);
+      const encryptedPassword = this.smtpCrypto.encrypt(smtpPassword);
+
+      updates.push('smtp_password_encrypted = ?');
+      parameters.push(encryptedPassword);
     }
 
     updates.push('updated_at = NOW()');

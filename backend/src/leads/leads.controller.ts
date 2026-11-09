@@ -56,6 +56,73 @@ export class LeadsController {
     return this.leadsService.list(req.user, parsePage(pageParam));
   }
 
+  @Get(':id/flight-options')
+  listFlightOptions(
+    @Param('id') id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.leadsService.listFlightOptions(
+      req.user,
+      parseLeadId(id),
+    );
+  }
+
+  @Post(':id/flight-options')
+  createFlightOption(
+    @Param('id') id: string,
+    @Body()
+    body: {
+      jsonText?: unknown;
+      adultNetPrice?: unknown;
+      adultSellingPrice?: unknown;
+    },
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.leadsService.createFlightOption(
+      req.user,
+      parseLeadId(id),
+      body,
+    );
+  }
+
+  @Patch(':id/flight-options/:optionId')
+  updateFlightOption(
+    @Param('id') id: string,
+    @Param('optionId') optionId: string,
+    @Body()
+    body: {
+      jsonText?: unknown;
+      adultNetPrice?: unknown;
+      adultSellingPrice?: unknown;
+    },
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.leadsService.updateFlightOption(
+      req.user,
+      parseLeadId(id),
+      parseLeadId(optionId),
+      body,
+    );
+  }
+
+    @Post(':id/flight-options/:optionId/send-quote')
+  sendFlightOptionQuote(
+    @Param('id') id: string,
+    @Param('optionId') optionId: string,
+    @Body()
+    body: {
+      recipientEmail?: unknown;
+    },
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.leadsService.sendFlightOptionQuote(
+      req.user,
+      parseLeadId(id),
+      parseLeadId(optionId),
+      body,
+    );
+  }
+
   @Get(':id')
   getById(
     @Param('id') id: string,
