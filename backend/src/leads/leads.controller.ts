@@ -105,6 +105,19 @@ export class LeadsController {
     );
   }
 
+    @Get(':id/flight-options/:optionId/preview-quote')
+  async previewFlightOptionQuote(
+    @Param('id') id: string,
+    @Param('optionId') optionId: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.leadsService.previewFlightOptionQuote(
+      req.user,
+      parseLeadId(id),
+      parseLeadId(optionId),
+    );
+  }
+
     @Post(':id/flight-options/:optionId/send-quote')
   sendFlightOptionQuote(
     @Param('id') id: string,

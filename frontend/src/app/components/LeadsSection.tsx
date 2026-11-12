@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { useRouter } from "next/navigation";
 import {
   FlightLocationPicker,
   type FlightLocation,
   type LocationOption,
 } from "./FlightLocationPicker";
-
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
 export type LeadFlightSegment = {
   segmentNumber: number;
   originType: "city" | "airport";
@@ -365,6 +365,7 @@ export default function LeadsSection({
   const [flightOptionModalOpen, setFlightOptionModalOpen] = useState(false);
   const [editingFlightOption, setEditingFlightOption] = useState<FlightOption | null>(null);
   const [previewFlightOption, setPreviewFlightOption] = useState<FlightOption | null>(null);
+  const [previewHtml, setPreviewHtml] = useState<string | null>(null);
   const [quoteRecipientEmail, setQuoteRecipientEmail] = useState("");
   const [quoteSending, setQuoteSending] = useState(false);
   const [quoteMessage, setQuoteMessage] = useState("");
@@ -377,6 +378,35 @@ export default function LeadsSection({
   const [flightOptionMessage, setFlightOptionMessage] = useState("");
   const [flightOptionError, setFlightOptionError] = useState(false);
   const router = useRouter();
+  useEffect(() => {
+    if (previewFlightOption && selectedLead) {
+      const fetchPreview = async () => {
+        try {
+          const url = `${API_URL}/leads/${selectedLead.id}/flight-options/${previewFlightOption.id}/preview-quote`;
+          
+          const res = await fetch(url, {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+            },
+          });
+          
+          if (res.ok) {
+            const data = await res.json();
+            setPreviewHtml(data.html);
+          } else {
+            console.error("Preview fetch failed with status:", res.status);
+          }
+        } catch (err) {
+          console.error('Failed to fetch quote preview', err);
+        }
+      };
+      fetchPreview();
+    } else {
+      setPreviewHtml(null);
+    }
+  }, [previewFlightOption, selectedLead, accessToken]);
+
   const activeEmailContacts = (leadCustomer?.contacts ?? []).filter(
   (contact) =>
     contact.contactType === "email" &&
@@ -649,63 +679,62 @@ const activePhoneContacts = (leadCustomer?.contacts ?? []).filter(
                   </span>
                 </div>
 
-                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-hover)] p-4">
-                  <div>
-                    <p className="text-xs text-[var(--secondary)]">Customer name</p>
-                    <p className="mt-1 font-medium text-[var(--foreground)]">
-                      {selectedLead.customerName}
-                    </p>
-                  </div>
-
-                  <div>
-                    <p className="rounded-xl border border-[var(--border)] bg-[var(--surface-hover)] p-4">
-                      {activeEmailContacts.length > 1
-                        ? "Email addresses"
-                        : "Email address"}
-                    </p>
-
-                    <div className="mt-1 space-y-1">
-                      {leadCustomerLoading ? (
-                        <p className="font-medium text-[var(--foreground)] text-[var(--foreground)]">Loading...</p>
-                      ) : activeEmailContacts.length > 0 ? (
-                        activeEmailContacts.map((contact) => (
-                          <p key={contact.id} className="font-medium">
-                            {contact.contactValue}
-                          </p>
-                        ))
-                      ) : (
-                        <p className="font-medium">Not provided</p>
-                      )}
+                <div className="mt-6 space-y-6">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    {/* Customer Name */}
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-hover)] p-4">
+                      <p className="text-xs font-medium text-[var(--secondary)]">Customer name</p>
+                      <p className="mt-2 font-semibold text-[var(--foreground)]">
+                        {selectedLead.customerName}
+                      </p>
                     </div>
-                  </div>
 
-                  <div>
-                    <p className="rounded-xl border border-[var(--border)] bg-[var(--surface-hover)] p-4">
-                      {activePhoneContacts.length > 1
-                        ? "Phone numbers"
-                        : "Phone number"}
-                    </p>
+                    {/* Email Contacts */}
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-hover)] p-4">
+                      <p className="text-xs font-medium text-[var(--secondary)]">
+                        {activeEmailContacts.length > 1 ? "Email addresses" : "Email address"}
+                      </p>
+                      <div className="mt-2 space-y-1">
+                        {leadCustomerLoading ? (
+                          <p className="font-medium text-[var(--foreground)]">Loading...</p>
+                        ) : activeEmailContacts.length > 0 ? (
+                          activeEmailContacts.map((contact) => (
+                            <p key={contact.id} className="font-medium text-[var(--foreground)] break-all">
+                              {contact.contactValue}
+                            </p>
+                          ))
+                        ) : (
+                          <p className="font-medium text-[var(--secondary)]">Not provided</p>
+                        )}
+                      </div>
+                    </div>
 
-                    <div className="mt-1 space-y-1">
-                      {leadCustomerLoading ? (
-                        <p className="font-medium text-[var(--secondary)]">Loading...</p>
-                      ) : activePhoneContacts.length > 0 ? (
-                        activePhoneContacts.map((contact) => (
-                          <p key={contact.id} className="font-medium">
-                            {contact.contactValue}
-                          </p>
-                        ))
-                      ) : (
-                        <p className="font-medium">Not provided</p>
-                      )}
+                    {/* Phone Contacts */}
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-hover)] p-4">
+                      <p className="text-xs font-medium text-[var(--secondary)]">
+                        {activePhoneContacts.length > 1 ? "Phone numbers" : "Phone number"}
+                      </p>
+                      <div className="mt-2 space-y-1">
+                        {leadCustomerLoading ? (
+                          <p className="font-medium text-[var(--foreground)]">Loading...</p>
+                        ) : activePhoneContacts.length > 0 ? (
+                          activePhoneContacts.map((contact) => (
+                            <p key={contact.id} className="font-medium text-[var(--foreground)]">
+                              {contact.contactValue}
+                            </p>
+                          ))
+                        ) : (
+                          <p className="font-medium text-[var(--secondary)]">Not provided</p>
+                        )}
+                      </div>
                     </div>
                   </div>
 
                   {/* Flight Details */}
-                  <div className="sm:col-span-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-                  <h3 className="text-base font-semibold tracking-wide text-[var(--foreground)]">
-                    Flight Details
-                  </h3>
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+                    <h3 className="text-base font-semibold tracking-wide text-[var(--foreground)]">
+                      Flight Details
+                    </h3>
 
                     {selectedLead.flightDetails ? (
                       <div className="mt-3 space-y-4">
@@ -806,11 +835,11 @@ const activePhoneContacts = (leadCustomer?.contacts ?? []).filter(
                   </div>
 
                   {/* Flight Options */}
-                  <div className="sm:col-span-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
                     <div className="flex items-center justify-between gap-3">
-                    <h3 className="text-base font-semibold tracking-wide text-[var(--foreground)]">
-                      Flight Options
-                    </h3>
+                      <h3 className="text-base font-semibold tracking-wide text-[var(--foreground)]">
+                        Flight Options
+                      </h3>
 
                       <button
                         type="button"
@@ -862,13 +891,13 @@ const activePhoneContacts = (leadCustomer?.contacts ?? []).filter(
                                 <button
                                   type="button"
                                   onClick={() => {
-                                  setPreviewFlightOption(option);
-                                  setQuoteRecipientEmail(
-                                    activeEmailContacts[0]?.contactValue ?? "",
-                                  );
-                                  setQuoteMessage("");
-                                  setQuoteError(false);
-                                }}
+                                    setPreviewFlightOption(option);
+                                    setQuoteRecipientEmail(
+                                      activeEmailContacts[0]?.contactValue ?? "",
+                                    );
+                                    setQuoteMessage("");
+                                    setQuoteError(false);
+                                  }}
                                   className="rounded-lg border border-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--accent)] transition hover:bg-[var(--surface)]"
                                 >
                                   Preview Quote
@@ -884,64 +913,66 @@ const activePhoneContacts = (leadCustomer?.contacts ?? []).filter(
                               </div>
                             </div>
 
-<div className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
-  <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-sm leading-7 text-[var(--foreground)]">
-    {formatFlightOptionAsText(option.itinerary)}
-  </pre>
-</div>
+                            <div className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
+                              <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-sm leading-7 text-[var(--foreground)]">
+                                {formatFlightOptionAsText(option.itinerary)}
+                              </pre>
+                            </div>
                           </div>
                         ))}
                       </div>
                     )}
                   </div>
 
-                  <div>
-                    <p className="text-xs text-[var(--secondary)]">Created</p>
-                    <p className="mt-1 font-medium">
-                      {new Date(selectedLead.createdAt).toLocaleString()}
-                    </p>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    <div>
+                      <p className="text-xs text-[var(--secondary)]">Created</p>
+                      <p className="mt-1 font-medium">
+                        {new Date(selectedLead.createdAt).toLocaleString()}
+                      </p>
+                    </div>
+
+                    <div>
+                      <p className="text-xs text-[var(--secondary)]">Assigned agent ID</p>
+                      <p className="mt-1 font-medium">
+                        {selectedLead.assignedAgentName || "Unassigned"}
+                      </p>
+                    </div>
+
+                    <div>
+                      <p className="text-xs text-[var(--secondary)]">Current assignment date</p>
+                      <p className="mt-1 font-medium">
+                        {selectedLead.assignedAt
+                          ? new Date(selectedLead.assignedAt).toLocaleString()
+                          : "Not assigned"}
+                      </p>
+                    </div>
+
+                    <div>
+                      <p className="text-xs text-[var(--secondary)]">Original assignment date</p>
+                      <p className="mt-1 font-medium">
+                        {selectedLead.originalAssignedAt
+                          ? new Date(selectedLead.originalAssignedAt).toLocaleString()
+                          : "Not assigned"}
+                      </p>
+                    </div>
+
+                    <div>
+                      <p className="text-xs text-[var(--secondary)]">Last activity</p>
+                      <p className="mt-1 font-medium">
+                        {selectedLead.lastActivityAt
+                          ? new Date(selectedLead.lastActivityAt).toLocaleString()
+                          : "No activity recorded"}
+                      </p>
+                    </div>
                   </div>
 
-                  <div>
-                    <p className="text-xs text-[var(--secondary)]">Assigned agent ID</p>
-                    <p className="mt-1 font-medium">
-                      {selectedLead.assignedAgentName || "Unassigned"}
+                  <div className="border-t border-[var(--border)] pt-4">
+                    <p className="text-xs text-[var(--secondary)]">Notes</p>
+                    <p className="mt-1 whitespace-pre-wrap text-sm">
+                      {selectedLead.notes || "No notes yet."}
                     </p>
                   </div>
-
-                  <div>
-                    <p className="text-xs text-[var(--secondary)]">Current assignment date</p>
-                    <p className="mt-1 font-medium">
-                      {selectedLead.assignedAt
-                        ? new Date(selectedLead.assignedAt).toLocaleString()
-                        : "Not assigned"}
-                    </p>
-                  </div>
-
-                  <div>
-                    <p className="text-xs text-[var(--secondary)]">Original assignment date</p>
-                    <p className="mt-1 font-medium">
-                      {selectedLead.originalAssignedAt
-                        ? new Date(selectedLead.originalAssignedAt).toLocaleString()
-                        : "Not assigned"}
-                    </p>
-                  </div>
-
-                  <div>
-                    <p className="text-xs text-[var(--secondary)]">Last activity</p>
-                    <p className="mt-1 font-medium">
-                      {selectedLead.lastActivityAt
-                        ? new Date(selectedLead.lastActivityAt).toLocaleString()
-                        : "No activity recorded"}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="mt-5 border-t border-[var(--border)] pt-4">
-                  <p className="text-xs text-[var(--secondary)]">Notes</p>
-                  <p className="mt-1 whitespace-pre-wrap text-sm">
-                    {selectedLead.notes || "No notes yet."}
-                  </p>
                 </div>
               </>
             )}
@@ -1438,113 +1469,112 @@ const activePhoneContacts = (leadCustomer?.contacts ?? []).filter(
                 </p>
               ) : (
 
-<table className="w-full min-w-[1100px] border-separate border-spacing-0 text-left text-sm">
-  <thead>
-    <tr className="bg-[var(--surface-hover)] text-xs uppercase tracking-wider text-[var(--secondary)]">
-      <th className="rounded-tl-xl border-b border-[var(--border)] px-4 py-4 font-semibold">Lead ID</th>
-      <th className="border-b border-[var(--border)] px-4 py-4 font-semibold">Client</th>
-      <th className="border-b border-[var(--border)] px-4 py-4 font-semibold">From</th>
-      <th className="border-b border-[var(--border)] px-4 py-4 font-semibold">To</th>
-      <th className="border-b border-[var(--border)] px-4 py-4 font-semibold">Departure date</th>
-      <th className="border-b border-[var(--border)] px-4 py-4 font-semibold">Created</th>
-      <th className="border-b border-[var(--border)] px-4 py-4 font-semibold">Assigned Agent</th>
-      <th className="border-b border-[var(--border)] px-4 py-4 font-semibold">Status</th>
-      <th className="rounded-tr-xl border-b border-[var(--border)] px-4 py-4 font-semibold">Actions</th>
-    </tr>
-  </thead>
+                <table className="w-full min-w-[1100px] border-separate border-spacing-0 text-left text-sm">
+                  <thead>
+                    <tr className="bg-[var(--surface-hover)] text-xs uppercase tracking-wider text-[var(--secondary)]">
+                      <th className="rounded-tl-xl border-b border-[var(--border)] px-4 py-4 font-semibold">Lead ID</th>
+                      <th className="border-b border-[var(--border)] px-4 py-4 font-semibold">Client</th>
+                      <th className="border-b border-[var(--border)] px-4 py-4 font-semibold">From</th>
+                      <th className="border-b border-[var(--border)] px-4 py-4 font-semibold">To</th>
+                      <th className="border-b border-[var(--border)] px-4 py-4 font-semibold">Departure date</th>
+                      <th className="border-b border-[var(--border)] px-4 py-4 font-semibold">Created</th>
+                      <th className="border-b border-[var(--border)] px-4 py-4 font-semibold">Assigned Agent</th>
+                      <th className="border-b border-[var(--border)] px-4 py-4 font-semibold">Status</th>
+                      <th className="rounded-tr-xl border-b border-[var(--border)] px-4 py-4 font-semibold">Actions</th>
+                    </tr>
+                  </thead>
 
-  <tbody>
-    {filteredLeads.map((lead) => {
-      const segments = lead.flightDetails?.segments ?? [];
-      const firstSegment = segments[0];
-      const lastSegment = segments[segments.length - 1];
+                  <tbody>
+                    {filteredLeads.map((lead) => {
+                      const segments = lead.flightDetails?.segments ?? [];
+                      const firstSegment = segments[0];
+                      const lastSegment = segments[segments.length - 1];
 
-      const departureDate = firstSegment?.departureDate
-        ? new Date(`${firstSegment.departureDate}T00:00:00`)
-            .toLocaleDateString("en-GB", {
-              day: "2-digit",
-              month: "short",
-              year: "2-digit",
-            })
-            .toUpperCase()
-        : "—";
+                      const departureDate = firstSegment?.departureDate
+                        ? new Date(`${firstSegment.departureDate}T00:00:00`)
+                            .toLocaleDateString("en-GB", {
+                              day: "2-digit",
+                              month: "short",
+                              year: "2-digit",
+                            })
+                            .toUpperCase()
+                        : "—";
 
-      return (
-        <tr
-          key={lead.id}
-          className="transition-colors hover:bg-[var(--surface-hover)]"
-        >
-          <td className="border-b border-[var(--border)] px-4 py-4">
-            <button
-              type="button"
-              onClick={() => router.push(`/leads/${lead.id}`)}
-              className="font-bold text-[var(--accent)] hover:underline"
-            >
-              #{lead.id}
-            </button>
-          </td>
+                      return (
+                        <tr
+                          key={lead.id}
+                          className="transition-colors hover:bg-[var(--surface-hover)]"
+                        >
+                          <td className="border-b border-[var(--border)] px-4 py-4">
+                            <button
+                              type="button"
+                              onClick={() => router.push(`/leads/${lead.id}`)}
+                              className="font-bold text-[var(--accent)] hover:underline"
+                            >
+                              #{lead.id}
+                            </button>
+                          </td>
 
-          <td className="border-b border-[var(--border)] px-4 py-4">
-            <span className="font-semibold text-[var(--foreground)]">
-              {lead.customerName}
-            </span>
-          </td>
+                          <td className="border-b border-[var(--border)] px-4 py-4">
+                            <span className="font-semibold text-[var(--foreground)]">
+                              {lead.customerName}
+                            </span>
+                          </td>
 
-          <td className="border-b border-[var(--border)] px-4 py-4">
-            <span className="font-bold tracking-wide text-[var(--foreground)]">
-              {firstSegment?.originCode || "—"}
-            </span>
-          </td>
+                          <td className="border-b border-[var(--border)] px-4 py-4">
+                            <span className="font-bold tracking-wide text-[var(--foreground)]">
+                              {firstSegment?.originCode || "—"}
+                            </span>
+                          </td>
 
-          <td className="border-b border-[var(--border)] px-4 py-4">
-            <span className="font-bold tracking-wide text-[var(--foreground)]">
-              {lastSegment?.destinationCode || "—"}
-            </span>
-          </td>
+                          <td className="border-b border-[var(--border)] px-4 py-4">
+                            <span className="font-bold tracking-wide text-[var(--foreground)]">
+                              {lastSegment?.destinationCode || "—"}
+                            </span>
+                          </td>
 
-          <td className="border-b border-[var(--border)] px-4 py-4 whitespace-nowrap">
-            <span className="font-medium text-[var(--foreground)]">
-              {departureDate}
-            </span>
-          </td>
+                          <td className="border-b border-[var(--border)] px-4 py-4 whitespace-nowrap">
+                            <span className="font-medium text-[var(--foreground)]">
+                              {departureDate}
+                            </span>
+                          </td>
 
-          <td className="border-b border-[var(--border)] px-4 py-4 whitespace-nowrap text-[var(--secondary)]">
-            {new Date(lead.createdAt).toLocaleDateString("en-GB", {
-              day: "2-digit",
-              month: "short",
-              year: "2-digit",
-            }).toUpperCase()}
-          </td>
+                          <td className="border-b border-[var(--border)] px-4 py-4 whitespace-nowrap text-[var(--secondary)]">
+                            {new Date(lead.createdAt).toLocaleDateString("en-GB", {
+                              day: "2-digit",
+                              month: "short",
+                              year: "2-digit",
+                            }).toUpperCase()}
+                          </td>
 
-          <td className="border-b border-[var(--border)] px-4 py-4">
-            <span className="text-[var(--foreground)]">
-              {lead.assignedAgentName || "Unassigned"}
-            </span>
-          </td>
+                          <td className="border-b border-[var(--border)] px-4 py-4">
+                            <span className="text-[var(--foreground)]">
+                              {lead.assignedAgentName || "Unassigned"}
+                            </span>
+                          </td>
 
-          <td className="border-b border-[var(--border)] px-4 py-4">
-            <span className="inline-flex rounded-full border border-[var(--accent)]/40 bg-[var(--surface-hover)] px-3 py-1 text-xs font-semibold capitalize text-[var(--accent)]">
-              {lead.status}
-            </span>
-          </td>
+                          <td className="border-b border-[var(--border)] px-4 py-4">
+                            <span className="inline-flex rounded-full border border-[var(--accent)]/40 bg-[var(--surface-hover)] px-3 py-1 text-xs font-semibold capitalize text-[var(--accent)]">
+                              {lead.status}
+                            </span>
+                          </td>
 
-          <td className="border-b border-[var(--border)] px-4 py-4">
-            <button
-              type="button"
-              onClick={() => {
-                void openLeadEditor(lead.id);
-              }}
-              className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs font-semibold text-[var(--foreground)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--surface-hover)]"
-            >
-              Edit
-            </button>
-          </td>
-        </tr>
-      );
-    })}
-  </tbody>
-</table>
-
+                          <td className="border-b border-[var(--border)] px-4 py-4">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void openLeadEditor(lead.id);
+                              }}
+                              className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs font-semibold text-[var(--foreground)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--surface-hover)]"
+                            >
+                              Edit
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               )}
             </div>
 
@@ -1729,148 +1759,47 @@ const activePhoneContacts = (leadCustomer?.contacts ?? []).filter(
       )}
 
       {previewFlightOption && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 text-[var(--foreground)] shadow-xl">
-            <div className="mb-6 flex items-center justify-between gap-4">
-              <h3 className="text-xl font-bold tracking-wide text-[var(--foreground)]">
-                Flight Quote Preview
-              </h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[#374151] bg-[#0F0F11] shadow-2xl">
 
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-[#374151] bg-[#0A0A0A] px-6 py-4">
+              <h3 className="text-lg font-semibold text-[#F9FAFB]">Email Preview</h3>
               <button
                 type="button"
                 onClick={() => setPreviewFlightOption(null)}
-                className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm text-[var(--foreground)] hover:bg-[var(--surface-hover)]"
+                className="rounded-lg border border-[#374151] px-3 py-1.5 text-sm text-[#F9FAFB] hover:bg-[#2C2C2E]"
               >
                 Close
               </button>
             </div>
 
-            <div className="mb-6">
-              <p className="text-sm text-[var(--secondary)]">
-                Adult Selling Price
-              </p>
-              <p className="text-2xl font-bold text-[var(--accent)]">
-                {previewFlightOption.currency}{" "}
-                {previewFlightOption.adultSellingPrice.toFixed(2)}
-              </p>
+            {/* HTML Preview Container */}
+            <div className="flex-1 overflow-y-auto bg-[#0F0F11] p-4">
+              {previewHtml ? (
+                <div 
+                  className="rounded-lg border border-[#374151]"
+                  dangerouslySetInnerHTML={{ __html: previewHtml }} 
+                />
+              ) : (
+                <div className="flex h-64 items-center justify-center text-[#9CA3AF]">
+                  Loading preview...
+                </div>
+              )}
             </div>
 
-            {previewFlightOption.itinerary.slices.map((slice, sliceIndex) => (
-  <div
-    key={sliceIndex}
-    className="mb-6 border-t border-[var(--border)] pt-5"
-  >
-    <h4 className="mb-4 font-semibold text-[var(--foreground)]">
-      Journey {sliceIndex + 1}: {slice.origin.code} → {slice.destination.code}
-    </h4>
-
-    {slice.segments.map((segment, segmentIndex) => (
-      <div
-        key={`${sliceIndex}-${segmentIndex}`}
-        className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--surface-hover)] p-4"
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          {segment.marketingCarrier.logoUrl && (
-            <img
-              src={`http://localhost:3001${segment.marketingCarrier.logoUrl}`}
-              alt={segment.marketingCarrier.displayName ?? segment.marketingCarrier.code}
-              className="h-7 w-10 object-contain"
-            />
-          )}
-
-          <p className="font-semibold text-[var(--foreground)]">
-            {segment.marketingCarrier.displayName ?? segment.marketingCarrier.sourceName}
-            {" · "}
-            {segment.marketingCarrier.code}{segment.marketingFlightNumber}
-          </p>
-        </div>
-
-        {segment.operatingCarrier && (
-          <p className="mt-2 text-sm text-[var(--secondary)]">
-            Operated by {segment.operatingCarrier.displayName ?? segment.operatingCarrier.sourceName}
-            {segment.operatingFlightNumber
-              ? ` (${segment.operatingCarrier.code}${segment.operatingFlightNumber})`
-              : ""}
-          </p>
-        )}
-
-        {segment.legs.map((leg, legIndex) => (
-          <div key={legIndex} className="mt-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <p className="text-xs text-[var(--secondary)]">Departure</p>
-                <p className="font-semibold text-[var(--foreground)]">
-                  {leg.origin.code}
-                  {leg.origin.city ? ` · ${leg.origin.city}` : ""}
-                </p>
-                <p className="text-sm text-[var(--foreground)]">
-                  {new Date(leg.departureAt).toLocaleString()}
-                </p>
-              </div>
-
-              <div>
-                <p className="text-xs text-[var(--secondary)]">Arrival</p>
-                <p className="font-semibold text-[var(--foreground)]">
-                  {leg.destination.code}
-                  {leg.destination.city ? ` · ${leg.destination.city}` : ""}
-                </p>
-                <p className="text-sm text-[var(--foreground)]">
-                  {new Date(leg.arrivalAt).toLocaleString()}
-                </p>
-              </div>
-            </div>
-
-            {leg.aircraft && (
-              <p className="mt-2 text-xs text-[var(--secondary)]">
-                Aircraft: {leg.aircraft}
-              </p>
-            )}
-
-            {leg.layoverAfterMinutes !== null && (
-              <p className="mt-2 text-xs font-medium text-[var(--secondary)]">
-                Connection at {leg.layoverAirport ?? "transit airport"} ·{" "}
-                {Math.floor(leg.layoverAfterMinutes / 60)}h{" "}
-                {leg.layoverAfterMinutes % 60}m
-              </p>
-            )}
-          </div>
-        ))}
-
-        {segment.bookingInfos.length > 0 && (
-          <p className="mt-3 border-t border-[var(--border)] pt-3 text-xs text-[var(--secondary)]">
-            {segment.bookingInfos.map((info, index) => (
-              <span key={index}>
-                {index > 0 ? " / " : ""}
-                {info.cabin ?? ""}
-                {info.bookingCode ? ` · Booking Class ${info.bookingCode}` : ""}
-              </span>
-            ))}
-          </p>
-        )}
-
-        {segment.operationalDisclosure && (
-          <p className="mt-2 text-xs text-[var(--secondary)]">
-            {segment.operationalDisclosure}
-          </p>
-        )}
-      </div>
-    ))}
-  </div>
-))}
-
-            <div className="mb-6 border-t border-[var(--border)] pt-5">
-              <label className="mb-2 block text-sm font-medium text-[var(--foreground)]">
+            {/* Modal Footer (Email Selection & Send) */}
+            <div className="border-t border-[#374151] bg-[#1C1C1E] p-6">
+              <label className="mb-2 block text-sm font-medium text-[#F9FAFB]">
                 Customer Email Address
               </label>
 
               {activeEmailContacts.length > 0 ? (
                 <select
                   value={quoteRecipientEmail}
-                  onChange={(event) =>
-                    setQuoteRecipientEmail(event.target.value)
-                  }
+                  onChange={(event) => setQuoteRecipientEmail(event.target.value)}
                   disabled={quoteSending}
-                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--foreground)]"
+                  className="mb-4 w-full rounded-lg border border-[#374151] bg-[#0F0F11] px-3 py-2 text-sm text-[#F9FAFB] focus:border-[#D4AF37] focus:outline-none disabled:opacity-50"
                 >
                   <option value="">Select an email address</option>
                   {activeEmailContacts.map((contact) => (
@@ -1880,44 +1809,35 @@ const activePhoneContacts = (leadCustomer?.contacts ?? []).filter(
                   ))}
                 </select>
               ) : (
-                <p className="text-sm text-red-600">
+                <p className="mb-4 text-sm text-red-500">
                   No active customer email address is available.
                 </p>
               )}
 
               {quoteMessage && (
-                <p
-                  className={`mt-3 text-sm ${
-                    quoteError ? "text-red-600" : "text-green-700"
-                  }`}
-                >
+                <p className={`mb-4 text-sm ${quoteError ? 'text-red-500' : 'text-emerald-500'}`}>
                   {quoteMessage}
                 </p>
               )}
-            </div>
 
-            <div className="flex justify-between border-t border-[var(--border)] pt-4">
-              <button
-                type="button"
-                onClick={() => setPreviewFlightOption(null)}
-                disabled={quoteSending}
-                className="rounded-lg border border-[var(--border)] px-5 py-2 text-sm font-medium text-[var(--foreground)] hover:bg-[var(--surface-hover)] disabled:opacity-50"
-              >
-                Close Preview
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleSendFlightQuote()}
-                disabled={
-                  quoteSending ||
-                  !quoteRecipientEmail ||
-                  activeEmailContacts.length === 0
-                }
-                className="rounded-lg bg-[#D4AF37] px-5 py-2 text-sm font-semibold text-[#0A0A0A] hover:bg-[#C5A028] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {quoteSending ? "Sending..." : "Send Quote"}
-              </button>
+              <div className="flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setPreviewFlightOption(null)}
+                  disabled={quoteSending}
+                  className="rounded-lg border border-[#374151] px-5 py-2.5 text-sm font-medium text-[#F9FAFB] hover:bg-[#2C2C2E] disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSendFlightQuote()}
+                  disabled={quoteSending || !quoteRecipientEmail || activeEmailContacts.length === 0}
+                  className="rounded-lg bg-[#FCD34D] px-6 py-2.5 text-sm font-bold text-[#0A0A0A] hover:bg-[#EAB308] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {quoteSending ? 'Sending...' : 'Send Quote'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

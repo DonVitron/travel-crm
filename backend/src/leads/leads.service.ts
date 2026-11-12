@@ -20,6 +20,7 @@ import {
 } from './lead-fields.js';
 import { parseFlightOptionJson } from './flight-option-parser.js';
 import type { ParsedFlightOption } from './flight-option-parser.js';
+import { generateFlightQuoteEmail, type QuoteEmailData } from './flight-quote-email.template.js';
 
 export const LEAD_STATUSES = [
   'new',
@@ -1099,7 +1100,7 @@ const assignedAgentIds = [
     }
   }
 
-    async sendFlightOptionQuote(
+      async sendFlightOptionQuote(
     user: AuthenticatedUser,
     leadId: string,
     optionId: string,
@@ -1114,58 +1115,44 @@ const assignedAgentIds = [
         ? body.recipientEmail.trim().toLowerCase()
         : '';
 
-    if (
-      !recipientEmail ||
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientEmail)
-    ) {
-      throw new BadRequestException(
-        'Please select a valid customer email address.',
-      );
+    if (!recipientEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientEmail)) {
+      throw new BadRequestException('Please select a valid customer email address.');
     }
 
     const rows = await this.dataSource.query(
       `SELECT
-         l.id AS leadId,
-         l.client_id AS clientId,
-         l.assigned_agent_id AS assignedAgentId,
-         u.email AS agentEmail,
-         u.full_name AS agentName,
-         u.smtp_password_encrypted AS smtpPasswordEncrypted,
-         fo.itinerary,
-         fo.adult_selling_price AS adultSellingPrice,
-         fo.currency
-       FROM leads l
-       LEFT JOIN users u
-         ON u.id = l.assigned_agent_id
-       INNER JOIN flight_options fo
-         ON fo.lead_id = l.id
-       WHERE l.id = ?
-         AND fo.id = ?
-       LIMIT 1`,
+          l.id AS leadId,
+          l.client_id AS clientId,
+          c.full_name AS customerName,
+          l.assigned_agent_id AS assignedAgentId,
+          u.email AS agentEmail,
+          u.full_name AS agentName,
+          u.smtp_password_encrypted AS smtpPasswordEncrypted,
+          fo.itinerary,
+          fo.adult_selling_price AS adultSellingPrice,
+          fo.currency
+        FROM leads l
+        LEFT JOIN clients c ON c.id = l.client_id
+        LEFT JOIN users u ON u.id = l.assigned_agent_id
+        INNER JOIN flight_options fo ON fo.lead_id = l.id
+        WHERE l.id = ?
+          AND fo.id = ?
+        LIMIT 1`,
       [leadId, optionId],
     );
 
     if (!rows.length) {
-      throw new NotFoundException(
-        'Flight Option not found.',
-      );
+      throw new NotFoundException('Flight Option not found.');
     }
 
     const option = rows[0];
 
     if (!option.assignedAgentId) {
-      throw new ConflictException(
-        'This Lead has no assigned Agent. Assign the Lead before sending a quote.',
-      );
+      throw new ConflictException('This Lead has no assigned Agent. Assign the Lead before sending a quote.');
     }
 
-    if (
-      !option.agentEmail ||
-      !option.smtpPasswordEncrypted
-    ) {
-      throw new ConflictException(
-        'The assigned Agent does not have SMTP credentials configured.',
-      );
+    if (!option.agentEmail || !option.smtpPasswordEncrypted) {
+      throw new ConflictException('The assigned Agent does not have SMTP credentials configured.');
     }
 
     const contactRows = await this.dataSource.query(
@@ -1180,182 +1167,42 @@ const assignedAgentIds = [
     );
 
     if (!contactRows.length) {
-      throw new BadRequestException(
-        'The selected email address is not an active email contact for this customer.',
-      );
+      throw new BadRequestException('The selected email address is not an active email contact for this customer.');
     }
 
     let itinerary: ParsedFlightOption;
-
     try {
-      itinerary =
-        typeof option.itinerary === 'string'
-          ? JSON.parse(option.itinerary)
-          : option.itinerary;
+      itinerary = typeof option.itinerary === 'string' ? JSON.parse(option.itinerary) : option.itinerary;
     } catch {
-      throw new ConflictException(
-        'The saved flight itinerary could not be read.',
-      );
+      throw new ConflictException('The saved flight itinerary could not be read.');
     }
 
-    if (
-      !itinerary ||
-      !Array.isArray(itinerary.slices) ||
-      !itinerary.slices.length
-    ) {
-      throw new ConflictException(
-        'The saved flight itinerary is invalid.',
-      );
+    if (!itinerary || !Array.isArray(itinerary.slices) || !itinerary.slices.length) {
+      throw new ConflictException('The saved flight itinerary is invalid.');
     }
 
-    const escapeHtml = (value: unknown): string =>
-      String(value ?? '').replace(
-        /[&<>"']/g,
-        (character) => {
-          const entities: Record<string, string> = {
-            '&': '&amp;',
-            '<': '&lt;',
-            '>': '&gt;',
-            '"': '&quot;',
-            "'": '&#39;',
-          };
-
-          return entities[character];
-        },
-      );
-
-    const formatDuration = (minutes: number): string => {
-      const hours = Math.floor(minutes / 60);
-      const remainingMinutes = minutes % 60;
-
-      return hours
-        ? `${hours}h ${remainingMinutes}m`
-        : `${remainingMinutes}m`;
-    };
-
-    const textParts: string[] = [
-      'Your Flight Itinerary',
-      '',
-    ];
-
-    const htmlParts: string[] = [
-      '<h2>Your Flight Itinerary</h2>',
-    ];
-
-    itinerary.slices.forEach((slice, sliceIndex) => {
-      htmlParts.push(
-        `<h3>Journey ${sliceIndex + 1}: ` +
-        `${escapeHtml(slice.origin.city ?? slice.origin.code)} ` +
-        `to ${escapeHtml(slice.destination.city ?? slice.destination.code)}</h3>`,
-      );
-
-      textParts.push(
-        `Journey ${sliceIndex + 1}: ${slice.origin.code} to ${slice.destination.code}`,
-      );
-
-      slice.segments.forEach((segment) => {
-        segment.legs.forEach((leg) => {
-          const carrier =
-            segment.marketingCarrier.sourceName;
-
-          const flightNumber =
-            `${segment.marketingCarrier.code} ${segment.marketingFlightNumber}`;
-
-          const origin =
-            `${leg.origin.city ? `${leg.origin.city} ` : ''}` +
-            `${leg.origin.code}`;
-
-          const destination =
-            `${leg.destination.city ? `${leg.destination.city} ` : ''}` +
-            `${leg.destination.code}`;
-
-          htmlParts.push(`
-            <table style="width:100%;border-collapse:collapse;margin:12px 0;">
-              <tr>
-                <td style="padding:8px;border:1px solid #ddd;">
-                  <strong>${escapeHtml(carrier)} ${escapeHtml(flightNumber)}</strong>
-                  <br>${escapeHtml(origin)} → ${escapeHtml(destination)}
-                </td>
-              </tr>
-              <tr>
-                <td style="padding:8px;border:1px solid #ddd;">
-                  Departure: ${escapeHtml(leg.departureAt)}
-                  <br>
-                  Arrival: ${escapeHtml(leg.arrivalAt)}
-                  <br>
-                  Duration: ${escapeHtml(formatDuration(leg.durationMinutes))}
-                </td>
-              </tr>
-            </table>
-          `);
-
-          textParts.push(
-            `${carrier} ${flightNumber}`,
-            `${origin} to ${destination}`,
-            `Departure: ${leg.departureAt}`,
-            `Arrival: ${leg.arrivalAt}`,
-            `Duration: ${formatDuration(leg.durationMinutes)}`,
-            '',
-          );
-
-          if (leg.layoverAfterMinutes !== null) {
-            const layover =
-              formatDuration(leg.layoverAfterMinutes);
-
-            htmlParts.push(`
-              <p style="margin:8px 0;color:#555;">
-                Connecting flight · ${escapeHtml(layover)}
-                ${leg.layoverAirport
-                  ? `at ${escapeHtml(leg.layoverAirport)}`
-                  : ''}
-              </p>
-            `);
-
-            textParts.push(
-              `Connection: ${layover}` +
-              (leg.layoverAirport
-                ? ` at ${leg.layoverAirport}`
-                : ''),
-              '',
-            );
-          }
-        });
-      });
-    });
-
+    // Business rule validation preserved here
     const sellingPrice = Number(option.adultSellingPrice);
-
     if (!Number.isFinite(sellingPrice)) {
-      throw new ConflictException(
-        'The saved selling price is invalid.',
-      );
+      throw new ConflictException('The saved selling price is invalid.');
     }
 
-    const currency = escapeHtml(option.currency || 'USD');
-
-    htmlParts.push(`
-      <hr>
-      <h3>Adult Selling Price</h3>
-      <p style="font-size:20px;font-weight:bold;">
-        ${currency} ${sellingPrice.toFixed(2)}
-      </p>
-    `);
-
-    textParts.push(
-      'Adult Selling Price',
-      `${option.currency || 'USD'} ${sellingPrice.toFixed(2)}`,
-    );
+    // Generate the single-source-of-truth email template
+    const emailData = {
+      customerName: option.customerName,
+      agentName: option.agentName,
+      itinerary,
+      adultSellingPrice: option.adultSellingPrice,
+      currency: option.currency,
+      leadId,
+    };
+    const { html: htmlTemplate, text: emailText } = generateFlightQuoteEmail(emailData);
 
     let smtpPassword: string;
-
     try {
-      smtpPassword = this.smtpCrypto.decrypt(
-        option.smtpPasswordEncrypted,
-      );
+      smtpPassword = this.smtpCrypto.decrypt(option.smtpPasswordEncrypted);
     } catch {
-      throw new ConflictException(
-        'Unable to access the assigned Agent SMTP credentials. Contact the administrator.',
-      );
+      throw new ConflictException('Unable to access the assigned Agent SMTP credentials. Contact the administrator.');
     }
 
     const result = await this.smtpMail.sendMail({
@@ -1363,13 +1210,9 @@ const assignedAgentIds = [
       fromEmail: option.agentEmail,
       password: smtpPassword,
       to: contactRows[0].contactValue,
-      subject: `Flight Itinerary Quote - Lead #${leadId}`,
-      html: `
-        <div style="font-family:Arial,sans-serif;max-width:700px;margin:auto;">
-          ${htmlParts.join('')}
-        </div>
-      `,
-      text: textParts.join('\n'),
+      subject: `Exclusive Flight Itinerary Quote - Lead #${leadId}`,
+      html: htmlTemplate,
+      text: emailText,
     });
 
     return {
@@ -1406,4 +1249,61 @@ const assignedAgentIds = [
 
     return rows[0];
   }
+
+    async previewFlightOptionQuote(
+    user: AuthenticatedUser,
+    leadId: string,
+    optionId: string,
+  ) {
+    await this.assertCanAccessFlightOptions(user, leadId);
+
+    const rows = await this.dataSource.query(
+      `SELECT
+          l.id AS leadId,
+          l.client_id AS clientId,
+          c.full_name AS customerName,
+          u.full_name AS agentName,
+          fo.itinerary,
+          fo.adult_selling_price AS adultSellingPrice,
+          fo.currency
+        FROM leads l
+        LEFT JOIN clients c ON c.id = l.client_id
+        LEFT JOIN users u ON u.id = l.assigned_agent_id
+        INNER JOIN flight_options fo ON fo.lead_id = l.id
+        WHERE l.id = ?
+          AND fo.id = ?
+        LIMIT 1`,
+      [leadId, optionId],
+    );
+
+    if (!rows.length) {
+      throw new NotFoundException('Flight Option not found.');
+    }
+
+    const option = rows[0];
+
+    let itinerary: ParsedFlightOption;
+    try {
+      itinerary = typeof option.itinerary === 'string' ? JSON.parse(option.itinerary) : option.itinerary;
+    } catch {
+      throw new ConflictException('The saved flight itinerary could not be read.');
+    }
+
+    if (!itinerary || !Array.isArray(itinerary.slices) || !itinerary.slices.length) {
+      throw new ConflictException('The saved flight itinerary is invalid.');
+    }
+
+    // Generate the single-source-of-truth email template
+    const emailData = {
+      customerName: option.customerName,
+      agentName: option.agentName,
+      itinerary,
+      adultSellingPrice: option.adultSellingPrice,
+      currency: option.currency,
+      leadId,
+    };
+
+    return generateFlightQuoteEmail(emailData);
+  }
+
 }

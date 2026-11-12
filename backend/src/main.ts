@@ -15,6 +15,7 @@ app.use(
 
   app.enableCors({
     origin: 'http://localhost:3000',
+    credentials: true, // <-- ADD THIS LINE
   });
 
   await app.listen(process.env.PORT ?? 3001);
