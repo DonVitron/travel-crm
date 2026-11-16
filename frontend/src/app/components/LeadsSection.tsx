@@ -229,14 +229,14 @@ type LeadsSectionProps = {
   flightOptionsLoading: boolean;
   flightOptionsError: string;
   saveFlightOption: (
-  leadId: number,
-  body: {
-    jsonText: string;
-    adultNetPrice: number;
-    adultSellingPrice: number;
-  },
-  optionId?: number
-) => Promise<void>;
+    leadId: number,
+    body: {
+      jsonText: string;
+      adultNetPrice: number;
+      adultSellingPrice: number;
+    },
+    optionId?: number
+  ) => Promise<void>;
   sendFlightOptionQuote: (
     leadId: number,
     optionId: number,
@@ -366,6 +366,7 @@ export default function LeadsSection({
   const [editingFlightOption, setEditingFlightOption] = useState<FlightOption | null>(null);
   const [previewFlightOption, setPreviewFlightOption] = useState<FlightOption | null>(null);
   const [previewHtml, setPreviewHtml] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [quoteRecipientEmail, setQuoteRecipientEmail] = useState("");
   const [quoteSending, setQuoteSending] = useState(false);
   const [quoteMessage, setQuoteMessage] = useState("");
@@ -380,44 +381,57 @@ export default function LeadsSection({
   const router = useRouter();
   useEffect(() => {
     if (previewFlightOption && selectedLead) {
+      let cancelled = false;
+      setPreviewHtml(null);
+      setPreviewError(null);
+
       const fetchPreview = async () => {
         try {
           const url = `${API_URL}/leads/${selectedLead.id}/flight-options/${previewFlightOption.id}/preview-quote`;
-          
+
           const res = await fetch(url, {
-            method: 'GET',
+            method: "GET",
             headers: {
               Authorization: `Bearer ${accessToken}`,
             },
           });
-          
+
+          if (cancelled) return;
+
           if (res.ok) {
             const data = await res.json();
-            setPreviewHtml(data.html);
+            setPreviewHtml(typeof data?.html === "string" ? data.html : null);
           } else {
-            console.error("Preview fetch failed with status:", res.status);
+            setPreviewError("Unable to load email preview.");
           }
-        } catch (err) {
-          console.error('Failed to fetch quote preview', err);
+        } catch {
+          if (!cancelled) {
+            setPreviewError("Unable to load email preview.");
+          }
         }
       };
-      fetchPreview();
+      void fetchPreview();
+
+      return () => {
+        cancelled = true;
+      };
     } else {
       setPreviewHtml(null);
+      setPreviewError(null);
     }
   }, [previewFlightOption, selectedLead, accessToken]);
 
   const activeEmailContacts = (leadCustomer?.contacts ?? []).filter(
-  (contact) =>
-    contact.contactType === "email" &&
-    (contact.isActive === true || Number(contact.isActive) === 1)
-);
+    (contact) =>
+      contact.contactType === "email" &&
+      (contact.isActive === true || Number(contact.isActive) === 1)
+  );
 
-const activePhoneContacts = (leadCustomer?.contacts ?? []).filter(
-  (contact) =>
-    contact.contactType === "phone" &&
-    (contact.isActive === true || Number(contact.isActive) === 1)
-);
+  const activePhoneContacts = (leadCustomer?.contacts ?? []).filter(
+    (contact) =>
+      contact.contactType === "phone" &&
+      (contact.isActive === true || Number(contact.isActive) === 1)
+  );
 
   const filteredLeads = leads.filter((lead) => {
     const matchesName = lead.customerName
@@ -566,9 +580,9 @@ const activePhoneContacts = (leadCustomer?.contacts ?? []).filter(
     } finally {
       setFlightOptionSaving(false);
     }
-    }
+  }
 
-    async function handleSendFlightQuote() {
+  async function handleSendFlightQuote() {
     if (!selectedLead || !previewFlightOption) return;
 
     if (!quoteRecipientEmail) {
@@ -727,6 +741,50 @@ const activePhoneContacts = (leadCustomer?.contacts ?? []).filter(
                           <p className="font-medium text-[var(--secondary)]">Not provided</p>
                         )}
                       </div>
+                    </div>
+                  </div>
+
+                  {/* Lead metadata (moved above the card group) */}
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    <div>
+                      <p className="text-xs text-[var(--secondary)]">Created</p>
+                      <p className="mt-1 font-medium">
+                        {new Date(selectedLead.createdAt).toLocaleString()}
+                      </p>
+                    </div>
+
+                    <div>
+                      <p className="text-xs text-[var(--secondary)]">Assigned agent ID</p>
+                      <p className="mt-1 font-medium">
+                        {selectedLead.assignedAgentName || "Unassigned"}
+                      </p>
+                    </div>
+
+                    <div>
+                      <p className="text-xs text-[var(--secondary)]">Current assignment date</p>
+                      <p className="mt-1 font-medium">
+                        {selectedLead.assignedAt
+                          ? new Date(selectedLead.assignedAt).toLocaleString()
+                          : "Not assigned"}
+                      </p>
+                    </div>
+
+                    <div>
+                      <p className="text-xs text-[var(--secondary)]">Original assignment date</p>
+                      <p className="mt-1 font-medium">
+                        {selectedLead.originalAssignedAt
+                          ? new Date(selectedLead.originalAssignedAt).toLocaleString()
+                          : "Not assigned"}
+                      </p>
+                    </div>
+
+                    <div>
+                      <p className="text-xs text-[var(--secondary)]">Last activity</p>
+                      <p className="mt-1 font-medium">
+                        {selectedLead.lastActivityAt
+                          ? new Date(selectedLead.lastActivityAt).toLocaleString()
+                          : "No activity recorded"}
+                      </p>
                     </div>
                   </div>
 
@@ -924,52 +982,12 @@ const activePhoneContacts = (leadCustomer?.contacts ?? []).filter(
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    <div>
-                      <p className="text-xs text-[var(--secondary)]">Created</p>
-                      <p className="mt-1 font-medium">
-                        {new Date(selectedLead.createdAt).toLocaleString()}
-                      </p>
-                    </div>
-
-                    <div>
-                      <p className="text-xs text-[var(--secondary)]">Assigned agent ID</p>
-                      <p className="mt-1 font-medium">
-                        {selectedLead.assignedAgentName || "Unassigned"}
-                      </p>
-                    </div>
-
-                    <div>
-                      <p className="text-xs text-[var(--secondary)]">Current assignment date</p>
-                      <p className="mt-1 font-medium">
-                        {selectedLead.assignedAt
-                          ? new Date(selectedLead.assignedAt).toLocaleString()
-                          : "Not assigned"}
-                      </p>
-                    </div>
-
-                    <div>
-                      <p className="text-xs text-[var(--secondary)]">Original assignment date</p>
-                      <p className="mt-1 font-medium">
-                        {selectedLead.originalAssignedAt
-                          ? new Date(selectedLead.originalAssignedAt).toLocaleString()
-                          : "Not assigned"}
-                      </p>
-                    </div>
-
-                    <div>
-                      <p className="text-xs text-[var(--secondary)]">Last activity</p>
-                      <p className="mt-1 font-medium">
-                        {selectedLead.lastActivityAt
-                          ? new Date(selectedLead.lastActivityAt).toLocaleString()
-                          : "No activity recorded"}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="border-t border-[var(--border)] pt-4">
-                    <p className="text-xs text-[var(--secondary)]">Notes</p>
-                    <p className="mt-1 whitespace-pre-wrap text-sm">
+                  {/* Notes — moved to bottom, card style */}
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-[var(--secondary)]">
+                      Notes
+                    </p>
+                    <p className="mt-2 whitespace-pre-wrap text-sm text-[var(--foreground)]">
                       {selectedLead.notes || "No notes yet."}
                     </p>
                   </div>
@@ -980,45 +998,157 @@ const activePhoneContacts = (leadCustomer?.contacts ?? []).filter(
         )}
 
         {editingLead && (
-          <form
-            className="mt-6 space-y-4 rounded-xl border border-[var(--border)] p-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void saveLeadDetails();
-            }}
-          >
-            <h4 className="font-semibold">
-              Edit lead #{editingLead.id}
-            </h4>
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+            <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[#374151] bg-[#0F0F11] shadow-2xl">
+              {/* Modal Header */}
+              <div className="flex items-center justify-between border-b border-[#374151] bg-[#0A0A0A] px-6 py-4">
+                <h3 className="text-lg font-semibold text-[#F9FAFB]">
+                  Edit Lead #{editingLead.id}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setEditingLead(null)}
+                  disabled={savingLead}
+                  className="rounded-lg border border-[#374151] px-3 py-1.5 text-sm text-[#F9FAFB] hover:bg-[#2C2C2E] disabled:opacity-50"
+                >
+                  Close
+                </button>
+              </div>
 
-            <label className="block text-sm font-medium">
-              Customer name
-              <input
-                required
-                maxLength={160}
-                value={editCustomerName}
-                onChange={(event) =>
-                  setEditCustomerName(event.target.value)
-                }
-                className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2"
-              />
-            </label>
+              {/* Modal Body / Form */}
+              <form
+                className="flex-1 overflow-y-auto space-y-4 p-6 text-[#F9FAFB]"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void saveLeadDetails();
+                }}
+              >
+                <div>
+                  <label className="block text-sm font-medium text-[#9CA3AF]">
+                    Customer name
+                  </label>
+                  <input
+                    required
+                    maxLength={160}
+                    value={editCustomerName}
+                    onChange={(event) =>
+                      setEditCustomerName(event.target.value)
+                    }
+                    className="mt-1 w-full rounded-lg border border-[#374151] bg-[#0F0F11] px-3 py-2 text-sm text-[#F9FAFB] focus:border-[#FCD34D] focus:outline-none"
+                  />
+                </div>
 
-            <div className="space-y-3">
-              <h5 className="text-sm font-semibold">
-                Customer email addresses
-              </h5>
+                <div className="space-y-3 border-t border-[#374151] pt-4">
+                  <h5 className="text-sm font-semibold text-[#F9FAFB]">
+                    Customer email addresses
+                  </h5>
 
-              {leadCustomerLoading ? (
-                <p className="text-sm text-[var(--secondary)]">
-                  Loading contacts...
-                </p>
-              ) : (
-                <>
+                  {leadCustomerLoading ? (
+                    <p className="text-sm text-[#9CA3AF]">
+                      Loading contacts...
+                    </p>
+                  ) : (
+                    <>
+                      {leadCustomer?.contacts
+                        .filter(
+                          (contact) =>
+                            contact.contactType === "email" &&
+                            (contact.isActive === true ||
+                              Number(contact.isActive) === 1) &&
+                            !removedContactIds.includes(contact.id)
+                        )
+                        .map((contact) => (
+                          <div
+                            key={contact.id}
+                            className="flex items-center gap-2"
+                          >
+                            <span className="flex-1 text-sm text-[#F9FAFB]">
+                              {contact.contactValue}
+                            </span>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRemovedContactIds((ids) => [
+                                  ...ids,
+                                  contact.id,
+                                ])
+                              }
+                              className="text-sm text-red-400 hover:text-red-300"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        ))}
+                    </>
+                  )}
+
+                  <div className="flex gap-2">
+                    <input
+                      type="email"
+                      maxLength={254}
+                      value={newCustomerEmail}
+                      onChange={(event) =>
+                        setNewCustomerEmail(event.target.value)
+                      }
+                      placeholder="Add email address"
+                      className="min-w-0 flex-1 rounded-lg border border-[#374151] bg-[#0F0F11] px-3 py-2 text-sm text-[#F9FAFB] placeholder:text-[#6B7280] focus:border-[#FCD34D] focus:outline-none"
+                    />
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const value = newCustomerEmail.trim();
+
+                        if (
+                          value &&
+                          !pendingCustomerEmails.includes(value)
+                        ) {
+                          setPendingCustomerEmails((items) => [
+                            ...items,
+                            value,
+                          ]);
+                          setNewCustomerEmail("");
+                        }
+                      }}
+                      className="rounded-lg border border-[#374151] px-3 py-2 text-sm text-[#F9FAFB] hover:bg-[#2C2C2E] disabled:opacity-50"
+                      disabled={!newCustomerEmail.trim()}
+                    >
+                      Add
+                    </button>
+                  </div>
+
+                  {pendingCustomerEmails.map((email) => (
+                    <div
+                      key={email}
+                      className="flex items-center gap-2 text-sm"
+                    >
+                      <span className="flex-1 text-[#F9FAFB]">{email}</span>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPendingCustomerEmails((items) =>
+                            items.filter((item) => item !== email)
+                          )
+                        }
+                        className="text-red-400 hover:text-red-300"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="space-y-3 border-t border-[#374151] pt-4">
+                  <h5 className="text-sm font-semibold text-[#F9FAFB]">
+                    Customer phone numbers
+                  </h5>
+
                   {leadCustomer?.contacts
                     .filter(
                       (contact) =>
-                        contact.contactType === "email" &&
+                        contact.contactType === "phone" &&
                         (contact.isActive === true ||
                           Number(contact.isActive) === 1) &&
                         !removedContactIds.includes(contact.id)
@@ -1028,7 +1158,7 @@ const activePhoneContacts = (leadCustomer?.contacts ?? []).filter(
                         key={contact.id}
                         className="flex items-center gap-2"
                       >
-                        <span className="flex-1 text-sm">
+                        <span className="flex-1 text-sm text-[#F9FAFB]">
                           {contact.contactValue}
                         </span>
 
@@ -1040,373 +1170,282 @@ const activePhoneContacts = (leadCustomer?.contacts ?? []).filter(
                               contact.id,
                             ])
                           }
-                          className="text-sm text-red-600"
+                          className="text-sm text-red-400 hover:text-red-300"
                         >
                           Remove
                         </button>
                       </div>
                     ))}
-                </>
-              )}
 
-              <div className="flex gap-2">
-                <input
-                  type="email"
-                  maxLength={254}
-                  value={newCustomerEmail}
-                  onChange={(event) =>
-                    setNewCustomerEmail(event.target.value)
-                  }
-                  placeholder="Add email address"
-                  className="min-w-0 flex-1 rounded-lg border border-[var(--border)] px-3 py-2"
-                />
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    const value = newCustomerEmail.trim();
-
-                    if (
-                      value &&
-                      !pendingCustomerEmails.includes(value)
-                    ) {
-                      setPendingCustomerEmails((items) => [
-                        ...items,
-                        value,
-                      ]);
-                      setNewCustomerEmail("");
-                    }
-                  }}
-                  className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-                  disabled={!newCustomerEmail.trim()}
-                >
-                  Add
-                </button>
-              </div>
-
-              {pendingCustomerEmails.map((email) => (
-                <div
-                  key={email}
-                  className="flex items-center gap-2 text-sm"
-                >
-                  <span className="flex-1">{email}</span>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPendingCustomerEmails((items) =>
-                        items.filter((item) => item !== email)
-                      )
-                    }
-                    className="text-red-600"
-                  >
-                    Remove
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            <div className="space-y-3">
-              <h5 className="text-sm font-semibold">
-                Customer phone numbers
-              </h5>
-
-              {leadCustomer?.contacts
-                .filter(
-                  (contact) =>
-                    contact.contactType === "phone" &&
-                    (contact.isActive === true ||
-                      Number(contact.isActive) === 1) &&
-                    !removedContactIds.includes(contact.id)
-                )
-                .map((contact) => (
-                  <div
-                    key={contact.id}
-                    className="flex items-center gap-2"
-                  >
-                    <span className="flex-1 text-sm">
-                      {contact.contactValue}
-                    </span>
+                  <div className="flex gap-2">
+                    <input
+                      type="tel"
+                      maxLength={40}
+                      value={newCustomerPhone}
+                      onChange={(event) =>
+                        setNewCustomerPhone(event.target.value)
+                      }
+                      placeholder="Add phone number"
+                      className="min-w-0 flex-1 rounded-lg border border-[#374151] bg-[#0F0F11] px-3 py-2 text-sm text-[#F9FAFB] placeholder:text-[#6B7280] focus:border-[#FCD34D] focus:outline-none"
+                    />
 
                     <button
                       type="button"
-                      onClick={() =>
-                        setRemovedContactIds((ids) => [
-                          ...ids,
-                          contact.id,
-                        ])
-                      }
-                      className="text-sm text-red-600"
+                      onClick={() => {
+                        const value = newCustomerPhone.trim();
+
+                        if (
+                          value &&
+                          !pendingCustomerPhones.includes(value)
+                        ) {
+                          setPendingCustomerPhones((items) => [
+                            ...items,
+                            value,
+                          ]);
+                          setNewCustomerPhone("");
+                        }
+                      }}
+                      className="rounded-lg border border-[#374151] px-3 py-2 text-sm text-[#F9FAFB] hover:bg-[#2C2C2E] disabled:opacity-50"
+                      disabled={!newCustomerPhone.trim()}
                     >
-                      Remove
+                      Add
                     </button>
                   </div>
-                ))}
 
-              <div className="flex gap-2">
-                <input
-                  type="tel"
-                  maxLength={40}
-                  value={newCustomerPhone}
-                  onChange={(event) =>
-                    setNewCustomerPhone(event.target.value)
-                  }
-                  placeholder="Add phone number"
-                  className="min-w-0 flex-1 rounded-lg border border-[var(--border)] px-3 py-2"
-                />
+                  {pendingCustomerPhones.map((phone) => (
+                    <div
+                      key={phone}
+                      className="flex items-center gap-2 text-sm"
+                    >
+                      <span className="flex-1 text-[#F9FAFB]">{phone}</span>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    const value = newCustomerPhone.trim();
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPendingCustomerPhones((items) =>
+                            items.filter((item) => item !== phone)
+                          )
+                        }
+                        className="text-red-400 hover:text-red-300"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
 
-                    if (
-                      value &&
-                      !pendingCustomerPhones.includes(value)
-                    ) {
-                      setPendingCustomerPhones((items) => [
-                        ...items,
-                        value,
-                      ]);
-                      setNewCustomerPhone("");
-                    }
-                  }}
-                  className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-                  disabled={!newCustomerPhone.trim()}
-                >
-                  Add
-                </button>
-              </div>
+                {/* Flight itinerary */}
+                <div className="space-y-4 border-t border-[#374151] pt-4">
+                  <h5 className="text-sm font-semibold text-[#F9FAFB]">
+                    Flight itinerary
+                  </h5>
 
-              {pendingCustomerPhones.map((phone) => (
-                <div
-                  key={phone}
-                  className="flex items-center gap-2 text-sm"
-                >
-                  <span className="flex-1">{phone}</span>
+                  {editFlightSegments.map((segment, index) => (
+                    <div
+                      key={index}
+                      className="space-y-3 rounded-lg border border-[#374151] bg-[#0A0A0A] p-3"
+                    >
+                      <div className="flex items-center justify-between">
+                        <p className="text-sm font-medium text-[#F9FAFB]">
+                          Flight segment {index + 1}
+                        </p>
+
+                        {editFlightSegments.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditFlightSegments((segments) =>
+                                segments.filter((_, i) => i !== index)
+                              )
+                            }
+                            className="text-sm text-red-400 hover:text-red-300"
+                          >
+                            Remove segment
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <FlightLocationPicker
+                          label="Departure"
+                          value={segment.origin}
+                          options={editLocationOptions}
+                          onChange={(location) =>
+                            setEditFlightSegments((segments) =>
+                              segments.map((item, i) =>
+                                i === index
+                                  ? { ...item, origin: location }
+                                  : item
+                              )
+                            )
+                          }
+                        />
+
+                        <FlightLocationPicker
+                          label="Destination"
+                          value={segment.destination}
+                          options={editLocationOptions}
+                          onChange={(location) =>
+                            setEditFlightSegments((segments) =>
+                              segments.map((item, i) =>
+                                i === index
+                                  ? { ...item, destination: location }
+                                  : item
+                              )
+                            )
+                          }
+                        />
+                      </div>
+
+                      <label className="block text-sm font-medium text-[#9CA3AF]">
+                        Departure date
+                        <input
+                          type="date"
+                          value={segment.departureDate}
+                          onChange={(event) =>
+                            setEditFlightSegments((segments) =>
+                              segments.map((item, i) =>
+                                i === index
+                                  ? {
+                                      ...item,
+                                      departureDate: event.target.value,
+                                    }
+                                  : item
+                              )
+                            )
+                          }
+                          className="mt-1 w-full rounded-lg border border-[#374151] bg-[#0F0F11] px-3 py-2 text-sm text-[#F9FAFB] focus:border-[#FCD34D] focus:outline-none"
+                        />
+                      </label>
+                    </div>
+                  ))}
 
                   <button
                     type="button"
                     onClick={() =>
-                      setPendingCustomerPhones((items) =>
-                        items.filter((item) => item !== phone)
-                      )
+                      setEditFlightSegments((segments) => [
+                        ...segments,
+                        {
+                          origin: null,
+                          destination: null,
+                          departureDate: "",
+                        },
+                      ])
                     }
-                    className="text-red-600"
+                    className="rounded-lg border border-[#374151] px-3 py-2 text-sm font-medium text-[#F9FAFB] hover:bg-[#2C2C2E]"
                   >
-                    Remove
+                    + Add flight segment
                   </button>
                 </div>
-              ))}
-            </div>
 
-            {/* Flight itinerary */}
-            <div className="space-y-4 border-t border-[var(--border)] pt-4">
-              <h5 className="text-sm font-semibold">Flight itinerary</h5>
+                {/* Passengers and cabin class */}
+                <div className="space-y-4 border-t border-[#374151] pt-4">
+                  <h5 className="text-sm font-semibold text-[#F9FAFB]">
+                    Passengers
+                  </h5>
 
-              {editFlightSegments.map((segment, index) => (
-                <div
-                  key={index}
-                  className="space-y-3 rounded-lg border border-[var(--border)] p-3"
-                >
-                  <div className="flex items-center justify-between">
-                    <p className="text-sm font-medium">
-                      Flight segment {index + 1}
-                    </p>
-
-                    {editFlightSegments.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditFlightSegments((segments) =>
-                            segments.filter((_, i) => i !== index)
-                          )
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <label className="block text-sm font-medium text-[#9CA3AF]">
+                      Adults
+                      <input
+                        type="number"
+                        min={1}
+                        value={editAdults}
+                        onChange={(event) =>
+                          setEditAdults(Math.max(1, Number(event.target.value)))
                         }
-                        className="text-sm text-red-600"
-                      >
-                        Remove segment
-                      </button>
-                    )}
+                        className="mt-1 w-full rounded-lg border border-[#374151] bg-[#0F0F11] px-3 py-2 text-sm text-[#F9FAFB] focus:border-[#FCD34D] focus:outline-none"
+                      />
+                    </label>
+
+                    <label className="block text-sm font-medium text-[#9CA3AF]">
+                      Children
+                      <input
+                        type="number"
+                        min={0}
+                        value={editChildren}
+                        onChange={(event) =>
+                          setEditChildren(Math.max(0, Number(event.target.value)))
+                        }
+                        className="mt-1 w-full rounded-lg border border-[#374151] bg-[#0F0F11] px-3 py-2 text-sm text-[#F9FAFB] focus:border-[#FCD34D] focus:outline-none"
+                      />
+                    </label>
+
+                    <label className="block text-sm font-medium text-[#9CA3AF]">
+                      Infants
+                      <input
+                        type="number"
+                        min={0}
+                        value={editInfants}
+                        onChange={(event) =>
+                          setEditInfants(Math.max(0, Number(event.target.value)))
+                        }
+                        className="mt-1 w-full rounded-lg border border-[#374151] bg-[#0F0F11] px-3 py-2 text-sm text-[#F9FAFB] focus:border-[#FCD34D] focus:outline-none"
+                      />
+                    </label>
                   </div>
 
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <FlightLocationPicker
-                      label="Departure"
-                      value={segment.origin}
-                      options={editLocationOptions}
-                      onChange={(location) =>
-                        setEditFlightSegments((segments) =>
-                          segments.map((item, i) =>
-                            i === index
-                              ? { ...item, origin: location }
-                              : item
-                          )
-                        )
-                      }
-                    />
-
-                    <FlightLocationPicker
-                      label="Destination"
-                      value={segment.destination}
-                      options={editLocationOptions}
-                      onChange={(location) =>
-                        setEditFlightSegments((segments) =>
-                          segments.map((item, i) =>
-                            i === index
-                              ? { ...item, destination: location }
-                              : item
-                          )
-                        )
-                      }
-                    />
-                  </div>
-
-                  <label className="block text-sm font-medium">
-                    Departure date
-                    <input
-                      type="date"
-                      value={segment.departureDate}
+                  <label className="block text-sm font-medium text-[#9CA3AF]">
+                    Cabin class
+                    <select
+                      value={editCabinClass}
                       onChange={(event) =>
-                        setEditFlightSegments((segments) =>
-                          segments.map((item, i) =>
-                            i === index
-                              ? {
-                                  ...item,
-                                  departureDate: event.target.value,
-                                }
-                              : item
-                          )
-                        )
+                        setEditCabinClass(event.target.value)
                       }
-                      className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2"
+                      className="mt-1 w-full rounded-lg border border-[#374151] bg-[#0F0F11] px-3 py-2 text-sm text-[#F9FAFB] focus:border-[#FCD34D] focus:outline-none"
+                    >
+                      <option value="economy">Economy</option>
+                      <option value="premium_economy">Premium Economy</option>
+                      <option value="business">Business</option>
+                      <option value="first_class">First Class</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div className="border-t border-[#374151] pt-4">
+                  <label className="block text-sm font-medium text-[#9CA3AF]">
+                    Notes
+                    <textarea
+                      maxLength={5000}
+                      rows={4}
+                      value={editNotes}
+                      onChange={(event) => setEditNotes(event.target.value)}
+                      className="mt-1 w-full rounded-lg border border-[#374151] bg-[#0F0F11] px-3 py-2 text-sm text-[#F9FAFB] focus:border-[#FCD34D] focus:outline-none"
                     />
                   </label>
                 </div>
-              ))}
 
-              <button
-                type="button"
-                onClick={() =>
-                  setEditFlightSegments((segments) => [
-                    ...segments,
-                    {
-                      origin: null,
-                      destination: null,
-                      departureDate: "",
-                    },
-                  ])
-                }
-                className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm font-medium"
-              >
-                + Add flight segment
-              </button>
+                {editMessage && (
+                  <p
+                    role={editError ? "alert" : "status"}
+                    className={`text-sm ${
+                      editError ? "text-red-400" : "text-emerald-400"
+                    }`}
+                  >
+                    {editMessage}
+                  </p>
+                )}
+
+                <div className="flex justify-end gap-3 border-t border-[#374151] pt-4">
+                  <button
+                    type="button"
+                    onClick={() => setEditingLead(null)}
+                    disabled={savingLead}
+                    className="rounded-lg border border-[#374151] px-5 py-2.5 text-sm font-medium text-[#F9FAFB] hover:bg-[#2C2C2E] disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingLead}
+                    className="rounded-lg bg-[#FCD34D] px-6 py-2.5 text-sm font-bold text-[#0A0A0A] hover:bg-[#EAB308] disabled:opacity-50"
+                  >
+                    {savingLead ? "Saving..." : "Save Changes"}
+                  </button>
+                </div>
+              </form>
             </div>
-
-            {/* Passengers and cabin class */}
-            <div className="space-y-4 border-t border-[var(--border)] pt-4">
-              <h5 className="text-sm font-semibold">Passengers</h5>
-
-              <div className="grid gap-3 sm:grid-cols-3">
-                <label className="block text-sm font-medium">
-                  Adults
-                  <input
-                    type="number"
-                    min={1}
-                    value={editAdults}
-                    onChange={(event) =>
-                      setEditAdults(Math.max(1, Number(event.target.value)))
-                    }
-                    className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2"
-                  />
-                </label>
-
-                <label className="block text-sm font-medium">
-                  Children
-                  <input
-                    type="number"
-                    min={0}
-                    value={editChildren}
-                    onChange={(event) =>
-                      setEditChildren(Math.max(0, Number(event.target.value)))
-                    }
-                    className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2"
-                  />
-                </label>
-
-                <label className="block text-sm font-medium">
-                  Infants
-                  <input
-                    type="number"
-                    min={0}
-                    value={editInfants}
-                    onChange={(event) =>
-                      setEditInfants(Math.max(0, Number(event.target.value)))
-                    }
-                    className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2"
-                  />
-                </label>
-              </div>
-
-              <label className="block text-sm font-medium">
-                Cabin class
-                <select
-                  value={editCabinClass}
-                  onChange={(event) =>
-                    setEditCabinClass(event.target.value)
-                  }
-                  className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2"
-                >
-                  <option value="economy">Economy</option>
-                  <option value="premium_economy">Premium Economy</option>
-                  <option value="business">Business</option>
-                  <option value="first_class">First Class</option>
-                </select>
-              </label>
-            </div>
-
-            <label className="block text-sm font-medium">
-              Notes
-              <textarea
-                maxLength={5000}
-                rows={4}
-                value={editNotes}
-                onChange={(event) => setEditNotes(event.target.value)}
-                className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2"
-              />
-            </label>
-
-            {editMessage && (
-              <p
-                role={editError ? "alert" : "status"}
-                className={`text-sm ${
-                  editError ? "text-red-600" : "text-green-700"
-                }`}
-              >
-                {editMessage}
-              </p>
-            )}
-
-            <div className="flex gap-3">
-              <button
-                type="submit"
-                disabled={savingLead}
-                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-              >
-                {savingLead ? "Saving..." : "Save changes"}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingLead(null);
-                }}
-                disabled={savingLead}
-                className="rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium disabled:opacity-50"
-              >
-                Cancel
-              </button>
-            </div>
-          </form>
+          </div>
         )}
 
         {initialLeadId === undefined && (
@@ -1774,13 +1813,19 @@ const activePhoneContacts = (leadCustomer?.contacts ?? []).filter(
               </button>
             </div>
 
-            {/* HTML Preview Container */}
+          {/* HTML Preview Container */}
             <div className="flex-1 overflow-y-auto bg-[#0F0F11] p-4">
               {previewHtml ? (
-                <div 
-                  className="rounded-lg border border-[#374151]"
-                  dangerouslySetInnerHTML={{ __html: previewHtml }} 
+                <iframe
+                  title="Flight Quote Email Preview"
+                  sandbox=""
+                  srcDoc={previewHtml}
+                  className="h-[520px] w-full rounded-lg border border-[#374151] bg-[#0F0F11]"
                 />
+              ) : previewError ? (
+                <div className="flex h-64 items-center justify-center text-sm text-red-500">
+                  {previewError}
+                </div>
               ) : (
                 <div className="flex h-64 items-center justify-center text-[#9CA3AF]">
                   Loading preview...
