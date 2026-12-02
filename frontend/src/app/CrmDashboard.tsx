@@ -686,6 +686,12 @@ export default function CrmDashboard({
     EditableFlightSegment[]
   >([{ ...EMPTY_FLIGHT_SEGMENT }]);
 
+  // Edit Flight Details modal state
+  const [editingFlightDetails, setEditingFlightDetails] = useState(false);
+  const [savingFlightDetails, setSavingFlightDetails] = useState(false);
+  const [flightDetailsMessage, setFlightDetailsMessage] = useState("");
+  const [flightDetailsError, setFlightDetailsError] = useState(false);
+
   const [airportRecords, setAirportRecords] = useState<AirportRecord[]>([]);
 
   useEffect(() => {
@@ -1286,6 +1292,93 @@ export default function CrmDashboard({
     }
   }
 
+  async function saveFlightDetails() {
+    if (!selectedLead) return;
+
+    setSavingFlightDetails(true);
+    setFlightDetailsMessage("");
+    setFlightDetailsError(false);
+
+    try {
+      const hasAnyFlightInput = editFlightSegments.some(
+        (segment) =>
+          segment.origin !== null ||
+          segment.destination !== null ||
+          segment.departureDate !== ""
+      );
+
+      const hasIncompleteSegment = hasAnyFlightInput &&
+        editFlightSegments.some(
+          (segment) =>
+            !segment.origin ||
+            !segment.destination ||
+            !segment.departureDate
+        );
+
+      if (hasIncompleteSegment) {
+        throw new Error(
+          "Please complete every flight segment or remove the empty segment."
+        );
+      }
+
+      const flightDetails = hasAnyFlightInput
+        ? {
+            adults: editAdults,
+            children: editChildren,
+            infants: editInfants,
+            cabinClass: editCabinClass,
+            segments: editFlightSegments.map((segment) => ({
+              originType: segment.origin!.type,
+              originCode: segment.origin!.code,
+              originName: segment.origin!.name,
+              destinationType: segment.destination!.type,
+              destinationCode: segment.destination!.code,
+              destinationName: segment.destination!.name,
+              departureDate: segment.departureDate,
+            })),
+          }
+        : null;
+
+      const response = await fetch(
+        `${API_URL}/leads/${selectedLead.id}/flight-details`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ flightDetails }),
+        }
+      );
+
+      const result = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        throw new Error(
+          result?.message || "Could not save flight details."
+        );
+      }
+
+      const savedLeadId = selectedLead.id;
+
+      setLeadsRefreshKey((key) => key + 1);
+      setEditingFlightDetails(false);
+
+      await loadLeadWorkspace(savedLeadId);
+
+      setFlightDetailsMessage(`Flight details for Lead #${savedLeadId} saved successfully.`);
+    } catch (error) {
+      setFlightDetailsError(true);
+      setFlightDetailsMessage(
+        error instanceof Error
+          ? error.message
+          : "Could not save flight details. Please try again."
+      );
+    } finally {
+      setSavingFlightDetails(false);
+    }
+  }
+
   async function openClient(clientId: number) {
     setSelectedClient(null);
     setClientDetailsLoading(true);
@@ -1801,6 +1894,13 @@ export default function CrmDashboard({
               editFlightSegments={editFlightSegments}
               setEditFlightSegments={setEditFlightSegments}
               editLocationOptions={editLocationOptions}
+              // Edit Flight Details
+              editingFlightDetails={editingFlightDetails}
+              setEditingFlightDetails={setEditingFlightDetails}
+              saveFlightDetails={saveFlightDetails}
+              savingFlightDetails={savingFlightDetails}
+              flightDetailsMessage={flightDetailsMessage}
+              flightDetailsError={flightDetailsError}
               savingLead={savingLead}
               saveLeadDetails={saveLeadDetails}
               editMessage={editMessage}
@@ -1816,6 +1916,13 @@ export default function CrmDashboard({
               onCreated={() => {
                 setCurrentPage(1);
                 setLeadsRefreshKey((key) => key + 1);
+              }}
+              onRefresh={() => {
+                setCurrentPage(1);
+                setLeadsRefreshKey((key) => key + 1);
+                if (selectedLead) {
+                  loadLeadWorkspace(selectedLead.id);
+                }
               }}
             />
           )}

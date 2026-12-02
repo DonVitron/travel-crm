@@ -173,13 +173,10 @@ export default function CustomersSection({
 
   function formatDate(dateString: string | null): string {
     if (!dateString) return "—";
-    const date = new Date(dateString);
-    return date.toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "short",
+    return new Date(dateString).toLocaleDateString("en-GB", {
       day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
+      month: "short",
+      year: "numeric",
     });
   }
 

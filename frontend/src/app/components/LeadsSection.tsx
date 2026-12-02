@@ -116,6 +116,7 @@ function formatFlightOptionAsText(itinerary: FlightOptionItinerary): string {
         .toLocaleDateString("en-GB", {
           day: "2-digit",
           month: "short",
+          year: "2-digit",
           timeZone: "UTC",
         })
         .toUpperCase();
@@ -212,6 +213,12 @@ export type EditableFlightSegment = {
   departureDate: string;
 };
 
+const EMPTY_FLIGHT_SEGMENT: EditableFlightSegment = {
+  origin: null,
+  destination: null,
+  departureDate: "",
+};
+
 type LeadsSectionProps = {
   accessToken: string;
   initialLeadId?: number;
@@ -303,6 +310,15 @@ type LeadsSectionProps = {
   statusUpdateError: boolean;
 
   onCreated: () => void;
+  onRefresh: () => void;
+
+  // Edit Flight Details
+  editingFlightDetails: boolean;
+  setEditingFlightDetails: Dispatch<SetStateAction<boolean>>;
+  saveFlightDetails: () => Promise<void>;
+  savingFlightDetails: boolean;
+  flightDetailsMessage: string;
+  flightDetailsError: boolean;
 };
 
 export default function LeadsSection({
@@ -365,6 +381,13 @@ export default function LeadsSection({
   statusUpdateMessage,
   statusUpdateError,
   onCreated,
+  onRefresh,
+  editingFlightDetails,
+  setEditingFlightDetails,
+  saveFlightDetails,
+  savingFlightDetails,
+  flightDetailsMessage,
+  flightDetailsError,
 }: LeadsSectionProps) {
   const [flightOptionModalOpen, setFlightOptionModalOpen] = useState(false);
   const [editingFlightOption, setEditingFlightOption] = useState<FlightOption | null>(null);
@@ -505,8 +528,8 @@ export default function LeadsSection({
       if (response.ok) {
         setReassignModalSuccess("Lead reassigned successfully.");
         setReassignModalError("");
-        // Refresh the lead data
-        await openLeadEditor(selectedLead.id);
+        // Refresh the leads list to show updated assignment
+        onRefresh();
         // Close modal after a short delay to show success message
         setTimeout(() => {
           setReassignModalOpen(false);
@@ -992,7 +1015,11 @@ export default function LeadsSection({
                     <div>
                       <p className="text-xs text-[var(--secondary)]">Created</p>
                       <p className="mt-1 font-medium">
-                        {new Date(selectedLead.createdAt).toLocaleString()}
+                        {new Date(selectedLead.createdAt).toLocaleDateString("en-GB", {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                        })}
                       </p>
                     </div>
 
@@ -1007,7 +1034,11 @@ export default function LeadsSection({
                       <p className="text-xs text-[var(--secondary)]">Current assignment date</p>
                       <p className="mt-1 font-medium">
                         {selectedLead.assignedAt
-                          ? new Date(selectedLead.assignedAt).toLocaleString()
+                          ? new Date(selectedLead.assignedAt).toLocaleDateString("en-GB", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                            })
                           : "Not assigned"}
                       </p>
                     </div>
@@ -1016,7 +1047,11 @@ export default function LeadsSection({
                       <p className="text-xs text-[var(--secondary)]">Original assignment date</p>
                       <p className="mt-1 font-medium">
                         {selectedLead.originalAssignedAt
-                          ? new Date(selectedLead.originalAssignedAt).toLocaleString()
+                          ? new Date(selectedLead.originalAssignedAt).toLocaleDateString("en-GB", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                            })
                           : "Not assigned"}
                       </p>
                     </div>
@@ -1025,7 +1060,11 @@ export default function LeadsSection({
                       <p className="text-xs text-[var(--secondary)]">Last activity</p>
                       <p className="mt-1 font-medium">
                         {selectedLead.lastActivityAt
-                          ? new Date(selectedLead.lastActivityAt).toLocaleString()
+                          ? new Date(selectedLead.lastActivityAt).toLocaleDateString("en-GB", {
+                              day: "numeric",
+                              month: "short",
+                              year: "numeric",
+                            })
                           : "No activity recorded"}
                       </p>
                     </div>
@@ -1033,9 +1072,49 @@ export default function LeadsSection({
 
                   {/* Flight Details */}
                   <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-                    <h3 className="text-base font-semibold tracking-wide text-[var(--foreground)]">
-                      Flight Details
-                    </h3>
+                    <div className="flex items-center justify-between gap-3 mb-3">
+                      <h3 className="text-base font-semibold tracking-wide text-[var(--foreground)]">
+                        Flight Details
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          // Initialize flight details edit state from selectedLead
+                          if (selectedLead.flightDetails) {
+                            setEditAdults(selectedLead.flightDetails.adults);
+                            setEditChildren(selectedLead.flightDetails.children);
+                            setEditInfants(selectedLead.flightDetails.infants);
+                            setEditCabinClass(selectedLead.flightDetails.cabinClass);
+                            setEditFlightSegments(
+                              selectedLead.flightDetails.segments.map((segment) => ({
+                                origin: {
+                                  type: segment.originType,
+                                  code: segment.originCode,
+                                  name: segment.originName,
+                                },
+                                destination: {
+                                  type: segment.destinationType,
+                                  code: segment.destinationCode,
+                                  name: segment.destinationName,
+                                },
+                                departureDate: segment.departureDate,
+                              }))
+                            );
+                          } else {
+                            // Default empty state
+                            setEditAdults(1);
+                            setEditChildren(0);
+                            setEditInfants(0);
+                            setEditCabinClass("business");
+                            setEditFlightSegments([{ ...EMPTY_FLIGHT_SEGMENT }]);
+                          }
+                          setEditingFlightDetails(true);
+                        }}
+                        className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--surface-hover)] hover:border-[var(--accent)]/50 transition"
+                      >
+                        Edit Flight Details
+                      </button>
+                    </div>
 
                     {selectedLead.flightDetails ? (
                       <div className="mt-3 space-y-4">
@@ -1112,7 +1191,11 @@ export default function LeadsSection({
                                     <p className="mt-1 font-semibold text-[var(--foreground)]">
                                       {new Date(
                                         `${segment.departureDate}T00:00:00`,
-                                      ).toLocaleDateString()}
+                                      ).toLocaleDateString("en-GB", {
+                                        day: "numeric",
+                                        month: "short",
+                                        year: "numeric",
+                                      })}
                                     </p>
                                   </div>
                                 </div>
@@ -1133,6 +1216,16 @@ export default function LeadsSection({
                         Flight details not provided.
                       </p>
                     )}
+
+                    {/* Notes */}
+                    <div className="mt-4 pt-4 border-t border-[var(--border)]">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-[var(--secondary)]">
+                        Notes
+                      </p>
+                      <p className="mt-2 whitespace-pre-wrap text-sm text-[var(--foreground)]">
+                        {selectedLead.notes || "No notes yet."}
+                      </p>
+                    </div>
                   </div>
 
                   {/* Flight Options */}
@@ -1165,14 +1258,16 @@ export default function LeadsSection({
                       </p>
                     ) : (
                       <div className="mt-4 space-y-5">
-                        {flightOptions.map((option, optionIndex) => (
+                        {[...flightOptions]
+                          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+                          .map((option) => (
                           <div
                             key={option.id}
                             className="rounded-xl border border-[var(--border)] bg-[var(--surface-hover)] p-5 shadow-sm"
                           >
                             <div className="mb-3 flex items-center justify-between gap-3">
                               <h4 className="text-base font-bold tracking-wide text-[var(--foreground)]">
-                                Flight Option {optionIndex + 1}
+                                #{option.id}
                               </h4>
 
                               <div className="flex items-center gap-4">
@@ -1223,16 +1318,6 @@ export default function LeadsSection({
                         ))}
                       </div>
                     )}
-                  </div>
-
-                  {/* Notes — moved to bottom, card style */}
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-[var(--secondary)]">
-                      Notes
-                    </p>
-                    <p className="mt-2 whitespace-pre-wrap text-sm text-[var(--foreground)]">
-                      {selectedLead.notes || "No notes yet."}
-                    </p>
                   </div>
                 </div>
               </>
@@ -1528,6 +1613,245 @@ export default function LeadsSection({
         </div>
       )}
 
+      {/* Edit Flight Details Modal */}
+      {editingFlightDetails && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl text-[var(--foreground)]">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-hover)] px-6 py-4">
+              <h3 className="text-lg font-semibold text-[var(--foreground)]">
+                Edit Flight Details
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingFlightDetails(false)}
+                disabled={savingFlightDetails}
+                className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--foreground)] hover:bg-[var(--surface)] disabled:opacity-50"
+              >
+                Close
+              </button>
+            </div>
+
+            {/* Modal Body / Form */}
+            <form
+              className="flex-1 overflow-y-auto space-y-4 p-6 text-[var(--foreground)]"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void saveFlightDetails();
+              }}
+            >
+              {/* Passenger Information */}
+              <div>
+                <h5 className="text-sm font-semibold text-[var(--foreground)] mb-3">
+                  Passenger Information
+                </h5>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="block text-sm font-medium text-[var(--secondary)]">
+                      Adults
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="9"
+                      required
+                      value={editAdults}
+                      onChange={(event) =>
+                        setEditAdults(Math.max(1, parseInt(event.target.value) || 1))
+                      }
+                      className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-[var(--secondary)]">
+                      Children
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="9"
+                      value={editChildren}
+                      onChange={(event) =>
+                        setEditChildren(Math.max(0, parseInt(event.target.value) || 0))
+                      }
+                      className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-[var(--secondary)]">
+                      Infants
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="9"
+                      value={editInfants}
+                      onChange={(event) =>
+                        setEditInfants(Math.max(0, parseInt(event.target.value) || 0))
+                      }
+                      className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Cabin Class */}
+              <div className="border-t border-[var(--border)] pt-4">
+                <label className="block text-sm font-medium text-[var(--secondary)]">
+                  Cabin Class
+                </label>
+                <CustomSelect
+                  value={editCabinClass}
+                  onChange={setEditCabinClass}
+                  options={[
+                    { value: "economy", label: "Economy" },
+                    { value: "premium_economy", label: "Premium Economy" },
+                    { value: "business", label: "Business" },
+                    { value: "first", label: "First" },
+                  ]}
+                  className="mt-1"
+                />
+              </div>
+
+              {/* Flight Segments */}
+              <div className="border-t border-[var(--border)] pt-4">
+                <div className="flex items-center justify-between mb-3">
+                  <h5 className="text-sm font-semibold text-[var(--foreground)]">
+                    Flight Segments
+                  </h5>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditFlightSegments((segs) => [...segs, { ...EMPTY_FLIGHT_SEGMENT }])
+                    }
+                    disabled={savingFlightDetails}
+                    className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--surface-hover)] disabled:opacity-50"
+                  >
+                    + Add Segment
+                  </button>
+                </div>
+
+                {editFlightSegments.map((segment, index) => (
+                  <div
+                    key={index}
+                    className="rounded-xl border border-[var(--border)] bg-[var(--surface-hover)] p-4 shadow-sm mb-4"
+                  >
+                    <div className="flex items-start justify-between gap-3 mb-3">
+                      <p className="text-xs font-medium text-[var(--secondary)]">
+                        Segment {index + 1}
+                      </p>
+                      {editFlightSegments.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditFlightSegments((segs) =>
+                              segs.filter((_, i) => i !== index)
+                            )
+                          }
+                          disabled={savingFlightDetails}
+                          className="text-sm text-red-500 hover:text-red-600 disabled:opacity-50"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2 mb-3">
+                      {/* Origin */}
+                      <div>
+                        <FlightLocationPicker
+                          label="From"
+                          value={segment.origin}
+                          onChange={(loc) =>
+                            setEditFlightSegments((segs) =>
+                              segs.map((s, i) =>
+                                i === index ? { ...s, origin: loc } : s
+                              )
+                            )
+                          }
+                          options={editLocationOptions}
+                        />
+                      </div>
+
+                      {/* Destination */}
+                      <div>
+                        <FlightLocationPicker
+                          label="To"
+                          value={segment.destination}
+                          onChange={(loc) =>
+                            setEditFlightSegments((segs) =>
+                              segs.map((s, i) =>
+                                i === index ? { ...s, destination: loc } : s
+                              )
+                            )
+                          }
+                          options={editLocationOptions}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Departure Date */}
+                    <div>
+                      <p className="text-xs font-medium uppercase tracking-wide text-[var(--secondary)]">
+                        Departure Date
+                      </p>
+                      <input
+                        type="date"
+                        value={segment.departureDate}
+                        onChange={(event) =>
+                          setEditFlightSegments((segs) =>
+                            segs.map((s, i) =>
+                              i === index ? { ...s, departureDate: event.target.value } : s
+                            )
+                          )
+                        }
+                        className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] focus:border-[var(--accent)] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                ))}
+
+                {editFlightSegments.length === 0 && (
+                  <p className="text-sm text-[var(--secondary)] text-center py-4">
+                    No flight segments added. Click "Add Segment" to add one.
+                  </p>
+                )}
+              </div>
+
+              {flightDetailsMessage && (
+                <p
+                  role={flightDetailsError ? "alert" : "status"}
+                  className={`text-sm ${
+                    flightDetailsError ? "text-red-500" : "text-emerald-500"
+                  }`}
+                >
+                  {flightDetailsMessage}
+                </p>
+              )}
+
+              {/* Modal Footer Actions */}
+              <div className="flex justify-end gap-3 pt-4 border-t border-[var(--border)]">
+                <button
+                  type="button"
+                  onClick={() => setEditingFlightDetails(false)}
+                  disabled={savingFlightDetails}
+                  className="rounded-lg border border-[var(--border)] px-5 py-2.5 text-sm font-medium text-[var(--foreground)] hover:bg-[var(--surface-hover)] disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingFlightDetails}
+                  className="rounded-lg bg-[var(--accent)] px-6 py-2.5 text-sm font-bold text-[var(--background)] hover:opacity-90 disabled:opacity-50"
+                >
+                  {savingFlightDetails ? "Saving..." : "Save Flight Details"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
         {initialLeadId === undefined && (
           <>
             {statusUpdateMessage && (
@@ -1658,10 +1982,10 @@ export default function LeadsSection({
 
                           <td className="border-b border-[var(--border)] px-4 py-4 whitespace-nowrap text-[var(--secondary)]">
                             {new Date(lead.createdAt).toLocaleDateString("en-GB", {
-                              day: "2-digit",
+                              day: "numeric",
                               month: "short",
-                              year: "2-digit",
-                            }).toUpperCase()}
+                              year: "numeric",
+                            })}
                           </td>
 
                           <td className="border-b border-[var(--border)] px-4 py-4">
@@ -2023,7 +2347,11 @@ export default function LeadsSection({
                           {record.assignmentType.replace("_", " ")}
                         </span>
                         <span className="text-sm text-[var(--secondary)]">
-                          {new Date(record.assignedAt).toLocaleString()}
+                          {new Date(record.assignedAt).toLocaleDateString("en-GB", {
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                          })}
                         </span>
                       </div>
                     </div>
@@ -2107,7 +2435,11 @@ export default function LeadsSection({
                           {activity.eventType.replace("_", " ")}
                         </span>
                         <span className="text-xs text-[var(--secondary)]">
-                          {new Date(activity.createdAt).toLocaleString()}
+                          {new Date(activity.createdAt).toLocaleDateString("en-GB", {
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                          })}
                         </span>
                       </div>
                       <p className="mt-2 text-sm text-[var(--secondary)]">

@@ -209,10 +209,10 @@ export default function SoldLeadsView({
 
   const formatDate = (dateStr: string) => {
     return new Date(dateStr).toLocaleDateString("en-GB", {
-      day: "2-digit",
+      day: "numeric",
       month: "short",
-      year: "2-digit",
-    }).toUpperCase();
+      year: "numeric",
+    });
   };
 
   const formatDepartureDate = (lead: Lead) => {
@@ -221,11 +221,10 @@ export default function SoldLeadsView({
     if (!firstSegment?.departureDate) return "—";
     return new Date(`${firstSegment.departureDate}T00:00:00`)
       .toLocaleDateString("en-GB", {
-        day: "2-digit",
+        day: "numeric",
         month: "short",
-        year: "2-digit",
-      })
-      .toUpperCase();
+        year: "numeric",
+      });
   };
 
   const getStatusBadge = (status: string) => {

@@ -190,7 +190,7 @@ export default function CustomerProfileClient({ params }: CustomerProfileClientP
 
   function formatDate(dateStr: string | null): string {
     if (!dateStr) return "—";
-    return new Date(dateStr).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+    return new Date(dateStr).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   }
 
   function getStatusColor(status: string): string {

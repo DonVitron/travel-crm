@@ -51,7 +51,11 @@ const PAGE_SIZE = 50;
 
 function formatDate(dateStr: string | null): string {
   if (!dateStr) return "—";
-  return dateStr.slice(0, 10);
+  return new Date(dateStr).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
 }
 
 function formatPassengers(adults: number, children: number, infants: number): string {
