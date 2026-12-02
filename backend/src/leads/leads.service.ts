@@ -12,7 +12,7 @@ import {
   SmtpCryptoService,
 } from '../users/smtp-crypto.js';
 import { SmtpMailService } from '../users/smtp-mail.service.js';
-import { buildPage, type PageParams } from '../common/pagination.js';
+import { buildPage, type PageParams, type ListQueryParams, STATUS_VIEW_PAGE_SIZE, DEFAULT_PAGE_SIZE } from '../common/pagination.js';
 import {
   parseLeadFields,
   parseLeadFlightDetails,
@@ -21,14 +21,13 @@ import {
 import { parseFlightOptionJson } from './flight-option-parser.js';
 import type { ParsedFlightOption } from './flight-option-parser.js';
 import { generateFlightQuoteEmail, type QuoteEmailData } from './flight-quote-email.template.js';
+import { SettingsService } from '../settings/settings.service.js';
 
-export const LEAD_STATUSES = [
+export const WORKFLOW_STATUSES = [
   'new',
-  'contacted',
-  'qualified',
-  'quoted',
-  'won',
-  'lost',
+  'processing',
+  'sold',
+  'closed',
 ] as const;
 
 type LeadRow = Record<string, unknown>;
@@ -47,7 +46,6 @@ const LEAD_COLUMNS = `
   customer_name AS customerName,
   customer_email AS customerEmail,
   customer_phone AS customerPhone,
-  status,
   workflow_status AS workflowStatus,
   notes,
   created_at AS createdAt,
@@ -64,8 +62,10 @@ const LEAD_COLUMNS = `
 const POOL_COLUMNS = `
   id,
   customer_name AS customerName,
+  customer_email AS customerEmail,
+  customer_phone AS customerPhone,
   source,
-  status,
+  workflow_status AS workflowStatus,
   notes,
   created_at AS createdAt`;
 
@@ -76,6 +76,7 @@ export class LeadsService {
       private readonly clientsService: ClientsService,
       private readonly smtpCrypto: SmtpCryptoService,
       private readonly smtpMail: SmtpMailService,
+      private readonly settingsService: SettingsService,
     ) {}
 
   async count(user: AuthenticatedUser) {
@@ -92,53 +93,124 @@ export class LeadsService {
   }
 
 
-async list(user: AuthenticatedUser, paging: PageParams) {
+async list(user: AuthenticatedUser, params: ListQueryParams) {
   const isAdmin = user.role === 'admin';
+  const isManager = user.role === 'agent' && user.isManager === true;
+  const canSeeAll = isAdmin || isManager;
 
+  // Use 50 per page for status views, 10 for default
+  const pageSize = params.pageSize ?? (params.workflowStatus ? STATUS_VIEW_PAGE_SIZE : DEFAULT_PAGE_SIZE);
+  const offset = (params.page - 1) * pageSize;
+
+  // Build WHERE conditions
+  const whereConditions: string[] = [];
+  const countParams: unknown[] = [];
+  const selectParams: unknown[] = [];
+
+  // Role-based filtering: agents only see their assigned leads unless admin/manager
+  if (!canSeeAll) {
+    whereConditions.push(`l.assigned_agent_id = ?`);
+    countParams.push(user.id);
+    selectParams.push(user.id);
+  }
+
+  // Agent filter (admin/manager only)
+  if (canSeeAll && params.agentId) {
+    whereConditions.push(`l.assigned_agent_id = ?`);
+    countParams.push(params.agentId);
+    selectParams.push(params.agentId);
+  }
+
+  // Workflow status filter (supports comma-separated values like "new,processing")
+  if (params.workflowStatus) {
+    const statuses = params.workflowStatus.split(',').map(s => s.trim()).filter(Boolean);
+    if (statuses.length === 1) {
+      whereConditions.push(`l.workflow_status = ?`);
+      countParams.push(statuses[0]);
+      selectParams.push(statuses[0]);
+    } else if (statuses.length > 1) {
+      const placeholders = statuses.map(() => '?').join(',');
+      whereConditions.push(`l.workflow_status IN (${placeholders})`);
+      countParams.push(...statuses);
+      selectParams.push(...statuses);
+    }
+  }
+
+  // Search by customer name
+  if (params.search?.trim()) {
+    whereConditions.push(`l.customer_name LIKE ?`);
+    const searchTerm = `%${params.search.trim()}%`;
+    countParams.push(searchTerm);
+    selectParams.push(searchTerm);
+  }
+
+  // Departure date filter (from flight segments)
+  if (params.departureDate) {
+    whereConditions.push(`EXISTS (
+      SELECT 1 FROM lead_flight_segments lfs
+      WHERE lfs.lead_id = l.id
+      AND DATE(lfs.departure_date) = ?
+    )`);
+    countParams.push(params.departureDate);
+    selectParams.push(params.departureDate);
+  }
+
+  const whereClause = whereConditions.length > 0 ? `WHERE ${whereConditions.join(' AND ')}` : '';
+
+  // Count total
   const countRows = (await this.dataSource.query(
-    isAdmin
-      ? `SELECT COUNT(*) AS total FROM leads`
-      : `SELECT COUNT(*) AS total FROM leads WHERE assigned_agent_id = ?`,
-    isAdmin ? [] : [user.id],
+    `SELECT COUNT(*) AS total FROM leads l ${whereClause}`,
+    countParams,
   )) as Array<{ total: number | string }>;
 
   const total = Number(countRows[0]?.total ?? 0);
 
+  // Determine sort order
+  const sortField = params.sort ?? 'created_at';
+  const sortOrder = params.order ?? 'DESC';
+  const validSortFields = ['created_at', 'id', 'customer_name', 'workflow_status', 'assigned_at'];
+  const safeSortField = validSortFields.includes(sortField) ? sortField : 'created_at';
+  const safeSortOrder = sortOrder === 'ASC' ? 'ASC' : 'DESC';
+
+  // Special handling for Sold/Closed views - sort by status change date
+  // We'll use a subquery to get the latest status change timestamp
+  let orderByClause = `ORDER BY l.${safeSortField} ${safeSortOrder}, l.id ${safeSortOrder}`;
+
+  // For sold/closed views, sort by when the lead entered that workflow status
+  // This is approximated by using the assigned_at or created_at as fallback
+  // In a full implementation, we'd use the assignment history table
+  if (params.workflowStatus === 'sold' || params.workflowStatus === 'closed') {
+    orderByClause = `ORDER BY l.assigned_at ${safeSortOrder}, l.created_at ${safeSortOrder}, l.id ${safeSortOrder}`;
+  }
+
+  // Select leads with pagination
   const leads = (await this.dataSource.query(
-    isAdmin
-      ? `SELECT ${LEAD_COLUMNS}
-         FROM leads
-         ORDER BY created_at DESC, id DESC
-         LIMIT ? OFFSET ?`
-      : `SELECT ${LEAD_COLUMNS}
-         FROM leads
-         WHERE assigned_agent_id = ?
-         ORDER BY created_at DESC, id DESC
-         LIMIT ? OFFSET ?`,
-    isAdmin
-      ? [paging.pageSize, paging.offset]
-      : [user.id, paging.pageSize, paging.offset],
+    `SELECT ${LEAD_COLUMNS}
+     FROM leads l
+     ${whereClause}
+     ${orderByClause}
+     LIMIT ? OFFSET ?`,
+    [...selectParams, pageSize, offset],
   )) as LeadRow[];
 
   if (leads.length === 0) {
-    return buildPage(leads, total, paging);
+    return buildPage(leads, total, { page: params.page, pageSize, offset });
   }
 
   const leadIds = leads.map((lead) => Number(lead.id));
   const placeholders = leadIds.map(() => '?').join(', ');
 
-
-const assignedAgentIds = [
-  ...new Set(
-    leads
-      .map((lead) => lead.assignedAgentId)
-      .filter(
-        (id): id is string | number =>
-          typeof id === 'string' || typeof id === 'number',
-      )
-      .map(String),
-  ),
-];
+  const assignedAgentIds = [
+    ...new Set(
+      leads
+        .map((lead) => lead.assignedAgentId)
+        .filter(
+          (id): id is string | number =>
+            typeof id === 'string' || typeof id === 'number',
+        )
+        .map(String),
+    ),
+  ];
 
   const agentRows = assignedAgentIds.length > 0
     ? ((await this.dataSource.query(
@@ -262,7 +334,7 @@ const assignedAgentIds = [
     flightDetails: flightDetailsByLeadId.get(String(lead.id)) ?? null,
   }));
 
-  return buildPage(enrichedLeads, total, paging);
+  return buildPage(enrichedLeads, total, { page: params.page, pageSize, offset });
 }
 
 
@@ -274,7 +346,7 @@ const assignedAgentIds = [
 
     const total = Number(countRows[0]?.total ?? 0);
 
-    const leads = (await this.dataSource.query(
+    const poolLeads = (await this.dataSource.query(
       `SELECT ${POOL_COLUMNS}
        FROM leads
        WHERE assigned_agent_id IS NULL
@@ -283,17 +355,127 @@ const assignedAgentIds = [
       [paging.pageSize, paging.offset],
     )) as LeadRow[];
 
-    return buildPage(leads, total, paging);
+    if (poolLeads.length === 0) {
+      return buildPage([], total, paging);
+    }
+
+    const leadIds = poolLeads.map((lead) => String(lead.id));
+    const placeholders = leadIds.map(() => '?').join(', ');
+
+    // Fetch flight details for pool leads
+    const flightDetailsRows = (await this.dataSource.query(
+      `SELECT
+         lead_id AS leadId,
+         adults,
+         children,
+         infants,
+         cabin_class AS cabinClass
+       FROM lead_flight_details
+       WHERE lead_id IN (${placeholders})`,
+      leadIds,
+    )) as Array<{
+      leadId: number | string;
+      adults: number | string;
+      children: number | string;
+      infants: number | string;
+      cabinClass: string;
+    }>;
+
+    // Fetch flight segments for pool leads
+    const segmentRows = (await this.dataSource.query(
+      `SELECT
+         lead_id AS leadId,
+         segment_number AS segmentNumber,
+         origin_code AS originCode,
+         destination_code AS destinationCode,
+         departure_date AS departureDate
+       FROM lead_flight_segments
+       WHERE lead_id IN (${placeholders})
+       ORDER BY lead_id ASC, segment_number ASC`,
+      leadIds,
+    )) as Array<{
+      leadId: number | string;
+      segmentNumber: number | string;
+      originCode: string;
+      destinationCode: string;
+      departureDate: string | Date;
+    }>;
+
+    // Build flight details map
+    const flightDetailsByLeadId = new Map<
+      string,
+      {
+        adults: number;
+        children: number;
+        infants: number;
+        cabinClass: string;
+        segments: Array<{
+          segmentNumber: number;
+          originCode: string;
+          destinationCode: string;
+          departureDate: string;
+        }>;
+      }
+    >();
+
+    for (const details of flightDetailsRows) {
+      flightDetailsByLeadId.set(String(details.leadId), {
+        adults: Number(details.adults),
+        children: Number(details.children),
+        infants: Number(details.infants),
+        cabinClass: details.cabinClass,
+        segments: [],
+      });
+    }
+
+    for (const segment of segmentRows) {
+      const details = flightDetailsByLeadId.get(String(segment.leadId));
+      if (!details) continue;
+      details.segments.push({
+        segmentNumber: Number(segment.segmentNumber),
+        originCode: segment.originCode,
+        destinationCode: segment.destinationCode,
+        departureDate: String(segment.departureDate),
+      });
+    }
+
+    // Enrich pool leads with flight details
+    const enrichedLeads = poolLeads.map((lead) => {
+      const flightDetails = flightDetailsByLeadId.get(String(lead.id));
+      const segments = flightDetails?.segments ?? [];
+      const segmentCount = segments.length;
+
+      // Infer itinerary type from segment count
+      let itineraryType: string | null = null;
+      if (segmentCount === 1) itineraryType = 'ONE_WAY';
+      else if (segmentCount === 2) itineraryType = 'ROUND_TRIP';
+      else if (segmentCount > 2) itineraryType = 'MULTI_CITY';
+
+      return {
+        ...lead,
+        itineraryType,
+        departureDate: segments[0]?.departureDate ?? null,
+        returnDate: segments[segmentCount - 1]?.departureDate ?? null,
+        adults: flightDetails?.adults ?? 1,
+        children: flightDetails?.children ?? 0,
+        infants: flightDetails?.infants ?? 0,
+        cabinClass: flightDetails?.cabinClass ?? null,
+        assignedAgentId: null,
+        assignedAgentName: null,
+      };
+    });
+
+    return buildPage(enrichedLeads, total, paging);
   }
 
   /**
-   * Claimed leads (not won/lost) with no activity for `hours`. Admin report;
+   * Claimed leads (not sold/closed) with no activity for `hours`. Admin report;
    * nothing is released automatically.
    */
   async listStale(hours: number, paging: PageParams) {
     const filter = `
       l.assigned_agent_id IS NOT NULL
-      AND l.status NOT IN ('won', 'lost')
+      AND l.workflow_status NOT IN ('sold', 'closed')
       AND l.last_activity_at < DATE_SUB(NOW(), INTERVAL ? HOUR)`;
 
     const countRows = (await this.dataSource.query(
@@ -307,7 +489,7 @@ const assignedAgentIds = [
       `SELECT
          l.id,
          l.customer_name AS customerName,
-         l.status,
+         l.workflow_status AS workflowStatus,
          l.assigned_agent_id AS assignedAgentId,
          u.full_name AS assignedAgentName,
          l.assigned_at AS assignedAt,
@@ -344,14 +526,13 @@ const assignedAgentIds = [
             customer_name,
             customer_email,
             customer_phone,
-            status,
             workflow_status,
             notes
           ) VALUES (
             ?,
             ${assignedAgentId ? 'NOW()' : 'NULL'},
             ${assignedAgentId ? 'NOW()' : 'NULL'},
-            ?, ?, ?, ?, 'new', 'new', ?
+            ?, ?, ?, ?, 'new', ?
           )`,
           [
             assignedAgentId,
@@ -416,6 +597,21 @@ const assignedAgentIds = [
       },
     );
 
+    // Record creation activity
+    await this.recordActivity(String(insertId), 'creation', null, fields, user.id);
+
+    // Record initial assignment if assigned
+    if (assignedAgentId) {
+      await this.recordAssignmentHistory(
+        String(insertId),
+        null,
+        assignedAgentId,
+        user.id,
+        'initial',
+      );
+      await this.recordActivity(String(insertId), 'assignment_change', null, { agentId: assignedAgentId }, user.id);
+    }
+
     return { data: await this.findById(insertId) };
   }
 
@@ -425,6 +621,13 @@ const assignedAgentIds = [
    * picks exactly one winner and the rest get 409.
    */
   async claim(user: AuthenticatedUser, id: string) {
+    // Get current agent before update
+    const current = await this.dataSource.query(
+      `SELECT assigned_agent_id FROM leads WHERE id = ?`,
+      [id],
+    );
+    const previousAgentId = current[0]?.assigned_agent_id ?? null;
+
     const result = (await this.dataSource.query(
       `UPDATE leads
        SET assigned_agent_id = ?,
@@ -439,6 +642,11 @@ const assignedAgentIds = [
       await this.assertExists(id);
       throw new ConflictException('This lead has already been claimed.');
     }
+
+    // Record assignment history and activity
+    const claimingAgentId = Number(user.id);
+    await this.recordAssignmentHistory(id, previousAgentId, claimingAgentId, user.id, 'take_lead');
+    await this.recordActivity(id, 'assignment_change', { agentId: previousAgentId }, { agentId: claimingAgentId }, user.id);
 
     return { data: await this.findById(id) };
   }
@@ -463,7 +671,11 @@ const assignedAgentIds = [
   }
 
   /** Admin: give a lead (claimed or in the pool) to a specific active agent. */
-  async reassign(id: string, agentId: unknown) {
+  async reassign(
+    id: string,
+    agentId: unknown,
+    user: AuthenticatedUser,
+  ) {
     const requestedId = idToString(agentId);
 
     if (!/^[1-9]\d*$/.test(requestedId)) {
@@ -472,6 +684,13 @@ const assignedAgentIds = [
 
     await this.assertExists(id);
     const assignedAgentId = await this.requireActiveAgent(requestedId);
+
+    // Get current agent before update
+    const current = await this.dataSource.query(
+      `SELECT assigned_agent_id FROM leads WHERE id = ?`,
+      [id],
+    );
+    const previousAgentId = current[0]?.assigned_agent_id ?? null;
 
     await this.dataSource.query(
       `UPDATE leads
@@ -483,22 +702,26 @@ const assignedAgentIds = [
       [assignedAgentId, id],
     );
 
+    // Record assignment history and activity
+    await this.recordAssignmentHistory(id, previousAgentId, assignedAgentId, user.id, 'manual_reassign');
+    await this.recordActivity(id, 'assignment_change', { agentId: previousAgentId }, { agentId: assignedAgentId }, user.id);
+
     return { data: await this.findById(id) };
   }
 
-  async updateStatus(user: AuthenticatedUser, id: string, status: unknown) {
+  async updateStatus(user: AuthenticatedUser, id: string, workflowStatus: unknown) {
     if (
-      typeof status !== 'string' ||
-      !(LEAD_STATUSES as readonly string[]).includes(status)
+      typeof workflowStatus !== 'string' ||
+      !(WORKFLOW_STATUSES as readonly string[]).includes(workflowStatus)
     ) {
-      throw new BadRequestException('Invalid lead status.');
+      throw new BadRequestException('Invalid lead workflow status.');
     }
 
     await this.assertCanAccess(user, id);
 
     await this.dataSource.query(
-      `UPDATE leads SET status = ?, last_activity_at = NOW() WHERE id = ?`,
-      [status, id],
+      `UPDATE leads SET workflow_status = ?, last_activity_at = NOW() WHERE id = ?`,
+      [workflowStatus, id],
     );
 
     return { data: await this.findById(id) };
@@ -934,6 +1157,20 @@ const assignedAgentIds = [
 
     const insertId = result.insertId;
 
+    // Record activity log for flight option creation
+    await this.recordActivity(
+      leadId,
+      'flight_option_created',
+      null,
+      {
+        flightOptionId: insertId,
+        adultNetPrice,
+        adultSellingPrice,
+        currency: 'USD',
+      },
+      String(user.id),
+    );
+
     const rows = await this.dataSource.query(
       `SELECT
          id,
@@ -1028,6 +1265,11 @@ const assignedAgentIds = [
       );
     }
 
+    const existingRow = await this.dataSource.query(
+      `SELECT currency FROM flight_options WHERE id = ? AND lead_id = ? LIMIT 1`,
+      [optionId, leadId],
+    );
+
     await this.dataSource.query(
       `UPDATE flight_options
        SET itinerary = ?,
@@ -1044,6 +1286,20 @@ const assignedAgentIds = [
         optionId,
         leadId,
       ],
+    );
+
+    // Record activity log for flight option update
+    await this.recordActivity(
+      leadId,
+      'flight_option_updated',
+      null,
+      {
+        flightOptionId: Number(optionId),
+        adultNetPrice,
+        adultSellingPrice,
+        currency: existingRow[0]?.currency ?? 'USD',
+      },
+      String(user.id),
     );
 
     const rows = await this.dataSource.query(
@@ -1128,6 +1384,7 @@ const assignedAgentIds = [
           u.email AS agentEmail,
           u.full_name AS agentName,
           u.smtp_password_encrypted AS smtpPasswordEncrypted,
+          u.phone AS agentPhone,
           fo.itinerary,
           fo.adult_selling_price AS adultSellingPrice,
           fo.currency
@@ -1187,14 +1444,22 @@ const assignedAgentIds = [
       throw new ConflictException('The saved selling price is invalid.');
     }
 
+    // Fetch global settings for email template
+    const settings = await this.settingsService.getAll();
+
     // Generate the single-source-of-truth email template
     const emailData = {
       customerName: option.customerName,
       agentName: option.agentName,
+      agentEmail: option.agentEmail,
+      agentPhone: option.agentPhone,
       itinerary,
       adultSellingPrice: option.adultSellingPrice,
       currency: option.currency,
       leadId,
+      branding: settings.branding,
+      quoteTemplate: settings.quoteTemplate,
+      logo: settings.logo,
     };
     const { html: htmlTemplate, text: emailText } = generateFlightQuoteEmail(emailData);
 
@@ -1214,6 +1479,21 @@ const assignedAgentIds = [
       html: htmlTemplate,
       text: emailText,
     });
+
+    // Record activity log for quote sent
+    await this.recordActivity(
+      leadId,
+      'quote_created',
+      null,
+      {
+        flightOptionId: Number(optionId),
+        recipientEmail: contactRows[0].contactValue,
+        adultSellingPrice: option.adultSellingPrice,
+        currency: option.currency,
+        messageId: result.messageId,
+      },
+      String(user.id),
+    );
 
     return {
       message: 'Flight quote sent successfully.',
@@ -1250,6 +1530,18 @@ const assignedAgentIds = [
     return rows[0];
   }
 
+  /** Returns all active agents for admin reassignment dropdown. */
+  async listActiveAgents(): Promise<Array<{ id: number; fullName: string; phone: string | null }>> {
+    const agents = (await this.dataSource.query(
+      `SELECT id, full_name AS fullName, phone
+       FROM users
+       WHERE role = 'agent' AND status = 'active'
+       ORDER BY full_name ASC`
+    )) as Array<{ id: number; fullName: string; phone: string | null }>;
+
+    return agents;
+  }
+
     async previewFlightOptionQuote(
     user: AuthenticatedUser,
     leadId: string,
@@ -1263,6 +1555,8 @@ const assignedAgentIds = [
           l.client_id AS clientId,
           c.full_name AS customerName,
           u.full_name AS agentName,
+          u.email AS agentEmail,
+          u.phone AS agentPhone,
           fo.itinerary,
           fo.adult_selling_price AS adultSellingPrice,
           fo.currency
@@ -1293,17 +1587,490 @@ const assignedAgentIds = [
       throw new ConflictException('The saved flight itinerary is invalid.');
     }
 
+    // Fetch global settings for email template
+    const settings = await this.settingsService.getAll();
+
     // Generate the single-source-of-truth email template
     const emailData = {
       customerName: option.customerName,
       agentName: option.agentName,
+      agentEmail: option.agentEmail,
+      agentPhone: option.agentPhone,
       itinerary,
       adultSellingPrice: option.adultSellingPrice,
       currency: option.currency,
       leadId,
+      branding: settings.branding,
+      quoteTemplate: settings.quoteTemplate,
+      logo: settings.logo,
     };
 
     return generateFlightQuoteEmail(emailData);
   }
 
+  // ===== Phase 3: Assignment History & Activity Timeline =====
+
+  /**
+   * Record an assignment history entry.
+   */
+  async recordAssignmentHistory(
+    leadId: string,
+    previousAgentId: string | number | null,
+    newAgentId: string | number,
+    assignedByUserId: string,
+    assignmentType: 'initial' | 'take_lead' | 'manual_reassign',
+  ): Promise<void> {
+    await this.dataSource.query(
+      `INSERT INTO lead_assignment_history (
+         lead_id, previous_agent_id, new_agent_id, assigned_by_user_id, assignment_type, assigned_at
+       ) VALUES (?, ?, ?, ?, ?, NOW())`,
+      [leadId, previousAgentId ? Number(previousAgentId) : null, Number(newAgentId), Number(assignedByUserId), assignmentType],
+    );
+  }
+
+  /**
+   * Get assignment history for a lead.
+   */
+  async getAssignmentHistory(leadId: string): Promise<Array<{
+    id: number;
+    leadId: number;
+    previousAgentId: number | null;
+    previousAgentName: string | null;
+    newAgentId: number;
+    newAgentName: string;
+    assignedByUserId: number;
+    assignedByUserName: string;
+    assignmentType: 'initial' | 'take_lead' | 'manual_reassign';
+    assignedAt: string;
+  }>> {
+    const rows = await this.dataSource.query(
+      `SELECT
+         lah.id,
+         lah.lead_id AS leadId,
+         lah.previous_agent_id AS previousAgentId,
+         prev.full_name AS previousAgentName,
+         lah.new_agent_id AS newAgentId,
+         newu.full_name AS newAgentName,
+         lah.assigned_by_user_id AS assignedByUserId,
+         byu.full_name AS assignedByUserName,
+         lah.assignment_type AS assignmentType,
+         lah.assigned_at AS assignedAt
+       FROM lead_assignment_history lah
+       LEFT JOIN users prev ON prev.id = lah.previous_agent_id
+       LEFT JOIN users newu ON newu.id = lah.new_agent_id
+       LEFT JOIN users byu ON byu.id = lah.assigned_by_user_id
+       WHERE lah.lead_id = ?
+       ORDER BY lah.assigned_at DESC`,
+      [leadId],
+    );
+    return rows;
+  }
+
+  /**
+   * Record an activity log entry.
+   */
+  async recordActivity(
+    leadId: string,
+    eventType: 'creation' | 'customer_update' | 'itinerary_change' | 'passenger_change' | 'cabin_class_change' | 'status_change' | 'quote_created' | 'closed' | 'reopened' | 'assignment_change' | 'flight_option_created' | 'flight_option_updated',
+    oldValue: unknown,
+    newValue: unknown,
+    userId: string,
+  ): Promise<void> {
+    await this.dataSource.query(
+      `INSERT INTO lead_activity_log (
+         lead_id, event_type, old_value, new_value, user_id, created_at
+       ) VALUES (?, ?, ?, ?, ?, NOW())`,
+      [
+        leadId,
+        eventType,
+        oldValue ? JSON.stringify(oldValue) : null,
+        newValue ? JSON.stringify(newValue) : null,
+        Number(userId),
+      ],
+    );
+  }
+
+  /**
+   * Get activity log for a lead.
+   */
+  async getActivityLog(leadId: string): Promise<Array<{
+    id: number;
+    leadId: number;
+    eventType: string;
+    oldValue: unknown;
+    newValue: unknown;
+    userId: number;
+    userName: string;
+    createdAt: string;
+  }>> {
+    const rows = await this.dataSource.query(
+      `SELECT
+         lal.id,
+         lal.lead_id AS leadId,
+         lal.event_type AS eventType,
+         lal.old_value AS oldValue,
+         lal.new_value AS newValue,
+         lal.user_id AS userId,
+         u.full_name AS userName,
+         lal.created_at AS createdAt
+       FROM lead_activity_log lal
+       LEFT JOIN users u ON u.id = lal.user_id
+       WHERE lal.lead_id = ?
+       ORDER BY lal.created_at DESC`,
+      [leadId],
+    );
+
+    // Parse JSON values
+    return rows.map((row: Record<string, unknown>) => ({
+      ...row,
+      oldValue: row.oldValue ? (typeof row.oldValue === 'string' ? JSON.parse(row.oldValue) : row.oldValue) : null,
+      newValue: row.newValue ? (typeof row.newValue === 'string' ? JSON.parse(row.newValue) : row.newValue) : null,
+    }));
+  }
+
+  // ===== Phase 8: Dashboard Analytics =====
+
+  /**
+   * Get comprehensive analytics for the dashboard.
+   * Returns metrics for: conversion rates, pipeline value, agent performance, lead velocity, status distribution
+   */
+  async getAnalytics(user: AuthenticatedUser, days: number = 30): Promise<{
+    kpis: {
+      totalLeads: number;
+      activeLeads: number;
+      soldLeads: number;
+      closedLeads: number;
+      conversionRate: number;
+      pipelineValue: number;
+      avgDealSize: number;
+      leadVelocity: number;
+      velocityTrend: "up" | "down" | "flat";
+    };
+    statusDistribution: Array<{ status: string; count: number; percentage: number }>;
+    agentPerformance: Array<{
+      agentId: number;
+      agentName: string;
+      assigned: number;
+      converted: number;
+      conversionRate: number;
+      pipelineValue: number;
+    }>;
+    conversionFunnel: Array<{ stage: string; count: number; conversionRate: number }>;
+    velocityByWeek: Array<{ week: string; newLeads: number; converted: number; closed: number }>;
+    pipelineByAgent: Array<{ agentId: number; agentName: string; pipelineValue: number; leadCount: number }>;
+  }> {
+    const isAdmin = user.role === 'admin';
+    const isManager = user.role === 'agent' && user.isManager === true;
+    const canSeeAll = isAdmin || isManager;
+
+    // Base WHERE clause for role-based filtering
+    const agentFilter = !canSeeAll ? `AND l.assigned_agent_id = ${Number(user.id)}` : '';
+
+    // KPIs - total counts
+    const totalLeadsResult = await this.dataSource.query(
+      `SELECT COUNT(*) AS count FROM leads l WHERE l.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY) ${agentFilter}`,
+      [days],
+    );
+    const totalLeads = Number(totalLeadsResult[0]?.count ?? 0);
+
+    const activeLeadsResult = await this.dataSource.query(
+      `SELECT COUNT(*) AS count FROM leads l
+       WHERE l.workflow_status IN ('new', 'processing')
+       AND l.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY) ${agentFilter}`,
+      [days],
+    );
+    const activeLeads = Number(activeLeadsResult[0]?.count ?? 0);
+
+    const soldLeadsResult = await this.dataSource.query(
+      `SELECT COUNT(*) AS count FROM leads l
+       WHERE l.workflow_status = 'sold'
+       AND l.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY) ${agentFilter}`,
+      [days],
+    );
+    const soldLeads = Number(soldLeadsResult[0]?.count ?? 0);
+
+    const closedLeadsResult = await this.dataSource.query(
+      `SELECT COUNT(*) AS count FROM leads l
+       WHERE l.workflow_status = 'closed'
+       AND l.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY) ${agentFilter}`,
+      [days],
+    );
+    const closedLeads = Number(closedLeadsResult[0]?.count ?? 0);
+
+    const conversionRate = totalLeads > 0 ? (soldLeads / totalLeads) * 100 : 0;
+
+    // Pipeline value - sum of selling prices from flight options for active leads
+    const pipelineValueResult = await this.dataSource.query(
+      `SELECT COALESCE(SUM(fo.adult_selling_price), 0) AS total
+       FROM flight_options fo
+       JOIN leads l ON l.id = fo.lead_id
+       WHERE l.workflow_status IN ('new', 'processing')
+       AND l.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY) ${agentFilter}`,
+      [days],
+    );
+    const pipelineValue = Number(pipelineValueResult[0]?.total ?? 0);
+
+    // Average deal size
+    const avgDealSizeResult = await this.dataSource.query(
+      `SELECT COALESCE(AVG(fo.adult_selling_price), 0) AS avg
+       FROM flight_options fo
+       JOIN leads l ON l.id = fo.lead_id
+       WHERE l.workflow_status = 'sold'
+       AND l.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY) ${agentFilter}`,
+      [days],
+    );
+    const avgDealSize = Number(avgDealSizeResult[0]?.avg ?? 0);
+
+    // Lead velocity - leads created per week
+    const velocityResult = await this.dataSource.query(
+      `SELECT
+         WEEK(created_at, 1) AS week_num,
+         YEAR(created_at) AS year_num,
+         COUNT(*) AS new_leads
+       FROM leads
+       WHERE created_at >= DATE_SUB(NOW(), INTERVAL ? DAY) ${agentFilter}
+       GROUP BY YEAR(created_at), WEEK(created_at, 1)
+       ORDER BY year_num, week_num`,
+      [days],
+    );
+
+    const leadVelocity = velocityResult.length > 0
+      ? velocityResult.reduce((sum: number, r: Record<string, unknown>) => sum + Number(r.new_leads), 0) / velocityResult.length
+      : 0;
+
+    // Status distribution
+    const statusDistResult = await this.dataSource.query(
+      `SELECT l.workflow_status AS status, COUNT(*) AS count
+       FROM leads l
+       WHERE l.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY) ${agentFilter}
+       GROUP BY l.workflow_status
+       ORDER BY count DESC`,
+      [days],
+    );
+
+    const statusDistribution = statusDistResult.map((row: Record<string, unknown>) => ({
+      status: String(row.status),
+      count: Number(row.count),
+      percentage: totalLeads > 0 ? (Number(row.count) / totalLeads) * 100 : 0,
+    }));
+
+    // Agent performance (admin/manager only)
+    let agentPerformance: Array<{
+      agentId: number;
+      agentName: string;
+      assigned: number;
+      converted: number;
+      conversionRate: number;
+      pipelineValue: number;
+    }> = [];
+
+    if (canSeeAll) {
+      const agentPerfResult = await this.dataSource.query(
+        `SELECT
+           u.id AS agentId,
+           u.full_name AS agentName,
+           COUNT(l.id) AS assigned,
+           SUM(CASE WHEN l.workflow_status = 'sold' THEN 1 ELSE 0 END) AS converted,
+           COALESCE(SUM(CASE WHEN l.workflow_status IN ('new', 'processing') THEN fo.adult_selling_price ELSE 0 END), 0) AS pipelineValue
+         FROM users u
+         LEFT JOIN leads l ON l.assigned_agent_id = u.id
+           AND l.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+         LEFT JOIN flight_options fo ON fo.lead_id = l.id
+         WHERE u.role = 'agent' AND u.status = 'active'
+         GROUP BY u.id, u.full_name
+         ORDER BY converted DESC`,
+        [days],
+      );
+
+      agentPerformance = agentPerfResult.map((row: Record<string, unknown>) => {
+        const assigned = Number(row.assigned);
+        const converted = Number(row.converted);
+        return {
+          agentId: Number(row.agentId),
+          agentName: String(row.agentName),
+          assigned,
+          converted,
+          conversionRate: assigned > 0 ? (converted / assigned) * 100 : 0,
+          pipelineValue: Number(row.pipelineValue),
+        };
+      });
+    }
+
+    // Conversion funnel - workflow status progression (new -> processing -> sold/closed)
+    const funnelStages = ['new', 'processing', 'sold', 'closed'];
+    const conversionFunnel: Array<{ stage: string; count: number; conversionRate: number }> = [];
+
+    for (let i = 0; i < funnelStages.length; i++) {
+      const stage = funnelStages[i];
+      const countResult = await this.dataSource.query(
+        `SELECT COUNT(*) AS count FROM leads l
+         WHERE l.workflow_status = ?
+         AND l.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY) ${agentFilter}`,
+        [stage, days],
+      );
+      const count = Number(countResult[0]?.count ?? 0);
+
+      // Calculate conversion rate from previous stage
+      let conversionRate = 100;
+      if (i > 0 && conversionFunnel[i - 1].count > 0) {
+        conversionRate = (count / conversionFunnel[i - 1].count) * 100;
+      }
+
+      conversionFunnel.push({ stage, count, conversionRate: Math.round(conversionRate * 10) / 10 });
+    }
+
+    // Lead velocity by week (last 8 weeks)
+    const velocityByWeekResult = await this.dataSource.query(
+      `SELECT
+         YEAR(created_at) AS year_num,
+         WEEK(created_at, 1) AS week_num,
+         COUNT(*) AS new_leads,
+         SUM(CASE WHEN workflow_status = 'sold' THEN 1 ELSE 0 END) AS converted,
+         SUM(CASE WHEN workflow_status = 'closed' THEN 1 ELSE 0 END) AS closed
+       FROM leads
+       WHERE created_at >= DATE_SUB(NOW(), INTERVAL 56 DAY) ${agentFilter}
+       GROUP BY YEAR(created_at), WEEK(created_at, 1)
+       ORDER BY year_num, week_num`,
+    );
+
+    const velocityByWeek = velocityByWeekResult.map((row: Record<string, unknown>) => ({
+      week: `${row.year_num}-W${String(row.week_num).padStart(2, '0')}`,
+      newLeads: Number(row.new_leads),
+      converted: Number(row.converted),
+      closed: Number(row.closed),
+    }));
+
+    // Pipeline by agent and stage (admin/manager only)
+    let pipelineByAgent: Array<{ agentId: number; agentName: string; pipelineValue: number; leadCount: number }> = [];
+
+    if (canSeeAll) {
+      const pipelineResult = await this.dataSource.query(
+        `SELECT
+           u.id AS agentId,
+           u.full_name AS agentName,
+           COALESCE(SUM(fo.adult_selling_price), 0) AS pipelineValue,
+           COUNT(DISTINCT l.id) AS leadCount
+         FROM users u
+         LEFT JOIN leads l ON l.assigned_agent_id = u.id
+           AND l.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)
+           AND l.workflow_status IN ('new', 'processing')
+         LEFT JOIN flight_options fo ON fo.lead_id = l.id
+         WHERE u.role = 'agent' AND u.status = 'active'
+         GROUP BY u.id, u.full_name
+         ORDER BY pipelineValue DESC`,
+        [days],
+      );
+
+      pipelineByAgent = pipelineResult.map((row: Record<string, unknown>) => ({
+        agentId: Number(row.agentId),
+        agentName: String(row.agentName),
+        pipelineValue: Math.round(Number(row.pipelineValue) * 100) / 100,
+        leadCount: Number(row.leadCount),
+      }));
+    }
+
+    // Velocity trend - compare current period to prior period
+    const priorPeriodStart = new Date();
+    priorPeriodStart.setDate(priorPeriodStart.getDate() - days * 2);
+    const priorPeriodEnd = new Date();
+    priorPeriodEnd.setDate(priorPeriodEnd.getDate() - days);
+
+    const priorVelocityResult = await this.dataSource.query(
+      `SELECT COUNT(*) AS count FROM leads
+       WHERE created_at >= ? AND created_at < ? ${agentFilter}`,
+      [priorPeriodStart.toISOString().slice(0, 19).replace('T', ' '), priorPeriodEnd.toISOString().slice(0, 19).replace('T', ' ')],
+    );
+    const priorVelocity = Number(priorVelocityResult[0]?.count ?? 0) / (days / 7);
+
+    let velocityTrend: "up" | "down" | "flat" = "flat";
+    if (leadVelocity > priorVelocity * 1.05) velocityTrend = "up";
+    else if (leadVelocity < priorVelocity * 0.95) velocityTrend = "down";
+
+    return {
+      kpis: {
+        totalLeads,
+        activeLeads,
+        soldLeads,
+        closedLeads,
+        conversionRate: Math.round(conversionRate * 10) / 10,
+        pipelineValue: Math.round(pipelineValue * 100) / 100,
+        avgDealSize: Math.round(avgDealSize * 100) / 100,
+        leadVelocity: Math.round(leadVelocity * 10) / 10,
+        velocityTrend,
+      },
+      statusDistribution,
+      agentPerformance,
+      conversionFunnel,
+      velocityByWeek,
+      pipelineByAgent,
+    };
+  }
+
+  /**
+   * Export analytics data as CSV string.
+   */
+  async exportAnalyticsCsv(user: AuthenticatedUser, days: number = 30): Promise<string> {
+    const analytics = await this.getAnalytics(user, days);
+
+    const lines: string[] = [];
+
+    // KPIs section
+    lines.push('KPI Metrics');
+    lines.push('Metric,Value');
+    lines.push(`Total Leads,${analytics.kpis.totalLeads}`);
+    lines.push(`Active Leads,${analytics.kpis.activeLeads}`);
+    lines.push(`Sold Leads,${analytics.kpis.soldLeads}`);
+    lines.push(`Closed/Lost Leads,${analytics.kpis.closedLeads}`);
+    lines.push(`Conversion Rate (%),${analytics.kpis.conversionRate.toFixed(1)}`);
+    lines.push(`Pipeline Value,${analytics.kpis.pipelineValue.toFixed(2)}`);
+    lines.push(`Average Deal Size,${analytics.kpis.avgDealSize.toFixed(2)}`);
+    lines.push(`Lead Velocity (per week),${analytics.kpis.leadVelocity.toFixed(1)}`);
+    lines.push(`Velocity Trend,${analytics.kpis.velocityTrend}`);
+    lines.push('');
+
+    // Status Distribution
+    lines.push('Status Distribution');
+    lines.push('Status,Count,Percentage (%)');
+    for (const item of analytics.statusDistribution) {
+      lines.push(`${item.status},${item.count},${item.percentage.toFixed(1)}`);
+    }
+    lines.push('');
+
+    // Agent Performance (admin/manager only)
+    if (analytics.agentPerformance.length > 0) {
+      lines.push('Agent Performance');
+      lines.push('Agent Name,Assigned,Converted,Conversion Rate (%),Pipeline Value');
+      for (const agent of analytics.agentPerformance) {
+        lines.push(`"${agent.agentName}",${agent.assigned},${agent.converted},${agent.conversionRate.toFixed(1)},${agent.pipelineValue.toFixed(2)}`);
+      }
+      lines.push('');
+    }
+
+    // Conversion Funnel
+    lines.push('Conversion Funnel');
+    lines.push('Stage,Count,Conversion Rate (%)');
+    for (const stage of analytics.conversionFunnel) {
+      lines.push(`${stage.stage},${stage.count},${stage.conversionRate.toFixed(1)}`);
+    }
+    lines.push('');
+
+    // Velocity by Week
+    lines.push('Velocity by Week');
+    lines.push('Week,New Leads,Converted,Closed');
+    for (const week of analytics.velocityByWeek) {
+      lines.push(`${week.week},${week.newLeads},${week.converted},${week.closed}`);
+    }
+    lines.push('');
+
+    // Pipeline by Agent (admin/manager only)
+    if (analytics.pipelineByAgent.length > 0) {
+      lines.push('Pipeline by Agent');
+      lines.push('Agent Name,Pipeline Value,Lead Count');
+      for (const agent of analytics.pipelineByAgent) {
+        lines.push(`"${agent.agentName}",${agent.pipelineValue.toFixed(2)},${agent.leadCount}`);
+      }
+    }
+
+    return lines.join('\n');
+  }
 }

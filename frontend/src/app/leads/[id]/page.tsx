@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import CrmDashboard from "../../CrmDashboard";
 import BackendStatus from "../../BackendStatus";
 import type { AuthUser } from "../../LoginForm";
+import { ToastProvider } from "../../components/ToastProvider";
 
 
 function LeadWorkspaceContent() {
@@ -63,13 +64,15 @@ function LeadWorkspaceContent() {
 
   return (
     <>
-      <CrmDashboard
-        accessToken={accessToken}
-        currentUser={currentUser}
-        onLogout={handleLogout}
-        initialSection="Leads"
-        initialLeadId={leadId}
-      />
+      <ToastProvider>
+        <CrmDashboard
+          accessToken={accessToken}
+          currentUser={currentUser}
+          onLogout={handleLogout}
+          initialSection="Leads"
+          initialLeadId={leadId}
+        />
+      </ToastProvider>
 
       <div className="fixed bottom-4 right-4 z-50">
         <BackendStatus />

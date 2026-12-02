@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import CrmDashboard from "../CrmDashboard";
 import BackendStatus from "../BackendStatus";
 import type { AuthUser } from "../LoginForm";
+import { ToastProvider } from "../components/ToastProvider";
 
 export default function LeadPoolPage() {
   const router = useRouter();
@@ -24,10 +25,11 @@ export default function LeadPoolPage() {
 
     try {
       const user = JSON.parse(storedUser) as AuthUser;
+      const isAdminOrManager = user.role === "admin" || user.isManager === true;
 
       if (
         typeof user.id !== "string" ||
-        (user.role !== "admin" && user.role !== "agent")
+        !isAdminOrManager
       ) {
         throw new Error("Invalid user session");
       }
@@ -55,12 +57,14 @@ export default function LeadPoolPage() {
 
   return (
     <>
-      <CrmDashboard
-        accessToken={accessToken}
-        currentUser={currentUser}
-        onLogout={handleLogout}
-        initialSection="Lead Pool"
-      />
+      <ToastProvider>
+        <CrmDashboard
+          accessToken={accessToken}
+          currentUser={currentUser}
+          onLogout={handleLogout}
+          initialSection="Lead Pool"
+        />
+      </ToastProvider>
 
       <div className="fixed bottom-4 right-4 z-50">
         <BackendStatus />

@@ -8,6 +8,7 @@ type Agent = {
   id: string | number;
   email: string;
   fullName: string;
+  phone: string | null;
   role: "admin" | "agent";
   status: "active" | "suspended";
   department: string | null;
@@ -50,6 +51,7 @@ export default function UsersManagement({
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [smtpPassword, setSmtpPassword] = useState("");
   const [department, setDepartment] = useState("");
@@ -60,6 +62,7 @@ export default function UsersManagement({
   const [createError, setCreateError] = useState(false);
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null);
   const [editingSmtpPassword, setEditingSmtpPassword] = useState("");
+  const [editingPhone, setEditingPhone] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
   const [editMessage, setEditMessage] = useState("");
   const [editError, setEditError] = useState(false);
@@ -144,6 +147,7 @@ export default function UsersManagement({
         body: JSON.stringify({
           fullName,
           email,
+          phone,
           password,
           smtpPassword,
           department: department || null,
@@ -159,6 +163,7 @@ export default function UsersManagement({
 
       setFullName("");
       setEmail("");
+      setPhone("");
       setPassword("");
       setSmtpPassword("");
       setDepartment("");
@@ -199,6 +204,7 @@ async function updateAgent(event: FormEvent<HTMLFormElement>) {
         body: JSON.stringify({
           fullName: editingAgent.fullName,
           email: editingAgent.email,
+          phone: editingPhone,
           department: editingAgent.department,
           smtpPassword: editingSmtpPassword,
           isManager:
@@ -216,6 +222,7 @@ async function updateAgent(event: FormEvent<HTMLFormElement>) {
 
     setEditMessage("Employee updated successfully.");
     setEditingAgent(null);
+    setEditingPhone("");
     setRefreshKey((key) => key + 1);
   } catch (err) {
     setEditError(true);
@@ -357,6 +364,17 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
           </label>
 
           <label className="text-sm font-medium">
+            Phone
+            <input
+              maxLength={40}
+              value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+              placeholder="+1 555 123 4567"
+              className="mt-1 w-full rounded-lg border border-[var(--border)] px-3 py-2"
+            />
+          </label>
+
+          <label className="text-sm font-medium">
             SMTP mailbox password
             <input
               required
@@ -493,6 +511,7 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
                 <thead>
                   <tr className="border-b border-[var(--border)] text-[var(--secondary)]">
                     <th className="py-3 pr-4">Employee</th>
+                    <th className="py-3 pr-4">Phone</th>
                     <th className="py-3 pr-4">Department</th>
                     <th className="py-3 pr-4">Role</th>
                     <th className="py-3 pr-4">Manager</th>
@@ -512,6 +531,10 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
                         <p className="mt-1 text-xs text-[var(--secondary)]">
                           {agent.email}
                         </p>
+                      </td>
+
+                      <td className="py-4 pr-4">
+                        {agent.phone || "—"}
                       </td>
 
                       <td className="py-4 pr-4">
@@ -546,6 +569,7 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
                                 onClick={() => {
                                 setEditingAgent({ ...agent });
                                 setEditingSmtpPassword("");
+                                setEditingPhone(agent.phone ?? "");
                                 setEditMessage("");
                                 setEditError(false);
                                 }}
@@ -629,6 +653,17 @@ async function resetAgentPassword(event: FormEvent<HTMLFormElement>) {
                       : current
                   )
                 }
+                className="mt-2 w-full rounded-lg border border-[var(--border)] px-3 py-2"
+              />
+            </label>
+
+            <label className="block text-sm font-medium">
+              Phone
+              <input
+                maxLength={40}
+                value={editingPhone}
+                onChange={(event) => setEditingPhone(event.target.value)}
+                placeholder="+1 555 123 4567"
                 className="mt-2 w-full rounded-lg border border-[var(--border)] px-3 py-2"
               />
             </label>

@@ -69,8 +69,8 @@ export default function LoginForm({ onLogin }: LoginFormProps) {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-10 text-slate-900">
-      <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+    <main className="flex min-h-screen items-center justify-center bg-[var(--surface)] px-4 py-10 text-[var(--foreground)]">
+      <section className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--background)] p-8 shadow-sm">
         <div className="mb-8">
           <p className="text-sm font-semibold uppercase tracking-[0.2em] text-blue-600">
             Travel CRM

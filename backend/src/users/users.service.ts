@@ -13,6 +13,7 @@ type UserRow = {
   id: string | number | bigint;
   email: string;
   fullName: string;
+  phone: string | null;
   role: 'admin' | 'agent';
   status: 'active' | 'suspended';
   department: string | null;
@@ -87,6 +88,24 @@ export class UsersService {
     return value.trim().toLowerCase();
   }
 
+  private normalizePhone(value: unknown): string | null {
+    if (value === undefined || value === null || value === '') {
+      return null;
+    }
+
+    if (typeof value !== 'string') {
+      throw new BadRequestException('Invalid phone number.');
+    }
+
+    const phone = value.trim();
+
+    if (phone.length > 40) {
+      throw new BadRequestException('Phone number must not exceed 40 characters.');
+    }
+
+    return phone;
+  }
+
   private normalizeManager(value: unknown): boolean {
     if (typeof value !== 'boolean') {
       throw new BadRequestException(
@@ -104,6 +123,7 @@ export class UsersService {
         id,
         email,
         full_name AS fullName,
+        phone,
         role,
         status,
         department,
@@ -162,6 +182,7 @@ if (
         id,
         email,
         full_name AS fullName,
+        phone,
         role,
         status,
         department,
@@ -178,6 +199,7 @@ if (
   async create(body: Record<string, unknown>) {
     const email = this.normalizeEmail(body.email);
     const fullName = this.normalizeFullName(body.fullName);
+    const phone = this.normalizePhone(body.phone);
     const password = this.normalizePassword(body.password);
     const smtpPassword = this.normalizePassword(body.smtpPassword);
     const smtpPasswordEncrypted = this.smtpCrypto.encrypt(smtpPassword);
@@ -206,6 +228,7 @@ if (
         password_hash,
         smtp_password_encrypted,
         full_name,
+        phone,
         role,
         status,
         department,
@@ -213,13 +236,14 @@ if (
         created_at,
         updated_at
       )
-      VALUES (?, ?, ?, ?, 'agent', 'active', ?, ?, NOW(), NOW())
+      VALUES (?, ?, ?, ?, ?, 'agent', 'active', ?, ?, NOW(), NOW())
       `,
       [
         email,
         passwordHash,
         smtpPasswordEncrypted,
         fullName,
+        phone,
         department,
         isManager ? 1 : 0,
       ],
@@ -247,6 +271,7 @@ if (
     const allowedFields = [
       'email',
       'fullName',
+      'phone',
       'department',
       'isManager',
       'smtpPassword',
@@ -269,6 +294,11 @@ if (
     if (body.fullName !== undefined) {
       updates.push('full_name = ?');
       parameters.push(this.normalizeFullName(body.fullName));
+    }
+
+    if (body.phone !== undefined) {
+      updates.push('phone = ?');
+      parameters.push(this.normalizePhone(body.phone));
     }
 
     if (body.department !== undefined) {

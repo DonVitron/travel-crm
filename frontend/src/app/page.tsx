@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import CrmDashboard from "./CrmDashboard";
 import BackendStatus from "./BackendStatus";
 import LoginForm, { type AuthUser } from "./LoginForm";
+import { ToastProvider } from "./components/ToastProvider";
 
 export default function Home() {
   const [accessToken, setAccessToken] = useState<string | null>(null);
@@ -53,11 +54,13 @@ export default function Home() {
   return (
     <>
       {checkingSession ? null : accessToken && currentUser ? (
-        <CrmDashboard
-          accessToken={accessToken}
-          currentUser={currentUser}
-          onLogout={handleLogout}
-        />
+        <ToastProvider>
+          <CrmDashboard
+            accessToken={accessToken}
+            currentUser={currentUser}
+            onLogout={handleLogout}
+          />
+        </ToastProvider>
       ) : (
         <LoginForm onLogin={handleLogin} />
       )}

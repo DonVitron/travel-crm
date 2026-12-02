@@ -7,6 +7,9 @@ import {
   type FlightLocation,
   type LocationOption,
 } from "./FlightLocationPicker";
+import CustomSelect from "./CustomSelect";
+import ReassignModal from "./ReassignModal";
+import type { AuthUser } from "../LoginForm";
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
 export type LeadFlightSegment = {
   segmentNumber: number;
@@ -166,8 +169,7 @@ export type Lead = {
   customerEmail: string | null;
   customerPhone: string | null;
   notes: string | null;
-  status: "new" | "contacted" | "qualified" | "quoted" | "won" | "lost";
-  workflowStatus: "new" | "processing" | "sold" | "closed" | null;
+  workflowStatus: "new" | "processing" | "sold" | "closed";
   createdAt: string;
   assignedAgentName: string | null;
   assignedAgentId: number | null;
@@ -213,6 +215,7 @@ export type EditableFlightSegment = {
 type LeadsSectionProps = {
   accessToken: string;
   initialLeadId?: number;
+  currentUser: AuthUser;
 
   leads: Lead[];
   leadsLoading: boolean;
@@ -293,7 +296,7 @@ type LeadsSectionProps = {
 
   updateLeadStatus: (
     leadId: number,
-    status: Lead["status"]
+    status: Lead["workflowStatus"]
   ) => Promise<void>;
   updatingLeadId: number | null;
   statusUpdateMessage: string;
@@ -305,6 +308,7 @@ type LeadsSectionProps = {
 export default function LeadsSection({
   accessToken,
   initialLeadId,
+  currentUser,
   leads,
   leadsLoading,
   leadsError,
@@ -378,7 +382,154 @@ export default function LeadsSection({
   const [flightOptionSaving, setFlightOptionSaving] = useState(false);
   const [flightOptionMessage, setFlightOptionMessage] = useState("");
   const [flightOptionError, setFlightOptionError] = useState(false);
+
+  // Assignment History & Activity Timeline (Phase 3)
+  const [assignmentHistoryModalOpen, setAssignmentHistoryModalOpen] = useState(false);
+  const [activityTimelineModalOpen, setActivityTimelineModalOpen] = useState(false);
+  const [assignmentHistory, setAssignmentHistory] = useState<Array<{
+    id: number;
+    leadId: number;
+    previousAgentId: number | null;
+    previousAgentName: string | null;
+    newAgentId: number;
+    newAgentName: string;
+    assignedByUserId: number;
+    assignedByUserName: string;
+    assignmentType: "initial" | "take_lead" | "manual_reassign";
+    assignedAt: string;
+  }>>([]);
+  const [activityLog, setActivityLog] = useState<Array<{
+    id: number;
+    leadId: number;
+    eventType: string;
+    oldValue: unknown;
+    newValue: unknown;
+    userId: number;
+    userName: string;
+    createdAt: string;
+  }>>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const [activityError, setActivityError] = useState("");
+
+  // Reassign Modal (Phase 3 enhancement)
+  const [reassignModalOpen, setReassignModalOpen] = useState(false);
+  const [reassignModalLoading, setReassignModalLoading] = useState(false);
+  const [reassignModalError, setReassignModalError] = useState("");
+  const [reassignModalSuccess, setReassignModalSuccess] = useState("");
+
   const router = useRouter();
+  const [agents, setAgents] = useState<Array<{id: number; fullName: string; phone: string | null}>>([]);
+  const [agentsLoading, setAgentsLoading] = useState(false);
+  const [reassignLoading, setReassignLoading] = useState(false);
+  const [reassignMessage, setReassignMessage] = useState("");
+  const [reassignError, setReassignError] = useState(false);
+
+  async function fetchAgents() {
+    setAgentsLoading(true);
+    try {
+      const response = await fetch(`${API_URL}/leads/agents`, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+      const result = await response.json();
+      if (response.ok && result?.data) {
+        setAgents(result.data);
+      }
+    } catch {
+      // Failed to fetch agents - silently handle
+    } finally {
+      setAgentsLoading(false);
+    }
+  }
+
+  async function handleReassignLead(agentId: number) {
+    if (!editingLead) return;
+
+    setReassignLoading(true);
+    setReassignMessage("");
+    setReassignError(false);
+
+    try {
+      const response = await fetch(`${API_URL}/leads/${editingLead.id}/reassign`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ agentId }),
+      });
+
+      const result = await response.json();
+
+      if (response.ok) {
+        setReassignMessage("Lead reassigned successfully.");
+        setReassignError(false);
+        // Refresh the lead data
+        await openLeadEditor(editingLead.id);
+      } else {
+        throw new Error(result?.message || "Failed to reassign lead");
+      }
+    } catch (error) {
+      setReassignError(true);
+      setReassignMessage(
+        error instanceof Error ? error.message : "Could not reassign lead."
+      );
+    } finally {
+      setReassignLoading(false);
+    }
+  }
+
+  // Handle reassign from modal (for the new Assign button)
+  async function handleReassignFromModal(agentId: number) {
+    if (!selectedLead) return;
+
+    setReassignModalLoading(true);
+    setReassignModalError("");
+    setReassignModalSuccess("");
+
+    try {
+      const response = await fetch(`${API_URL}/leads/${selectedLead.id}/reassign`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ agentId }),
+      });
+
+      const result = await response.json();
+
+      if (response.ok) {
+        setReassignModalSuccess("Lead reassigned successfully.");
+        setReassignModalError("");
+        // Refresh the lead data
+        await openLeadEditor(selectedLead.id);
+        // Close modal after a short delay to show success message
+        setTimeout(() => {
+          setReassignModalOpen(false);
+          setReassignModalSuccess("");
+        }, 1500);
+      } else {
+        throw new Error(result?.message || "Failed to reassign lead");
+      }
+    } catch (error) {
+      setReassignModalError(error instanceof Error ? error.message : "Could not reassign lead.");
+    } finally {
+      setReassignModalLoading(false);
+    }
+  }
+
+  // Fetch agents when Edit Lead modal opens for admin or manager
+  useEffect(() => {
+    const isAdminOrManager = currentUser?.role === "admin" || currentUser?.isManager === true;
+    if (editingLead && isAdminOrManager) {
+      fetchAgents();
+    }
+  }, [editingLead, currentUser?.role, currentUser?.isManager, accessToken]);
+
   useEffect(() => {
     if (previewFlightOption && selectedLead) {
       let cancelled = false;
@@ -439,7 +590,7 @@ export default function LeadsSection({
       .includes(searchText.trim().toLowerCase());
 
     const matchesStatus =
-      statusFilter === "all" || lead.status === statusFilter;
+      statusFilter === "all" || lead.workflowStatus === statusFilter;
 
     return matchesName && matchesStatus;
   });
@@ -616,6 +767,63 @@ export default function LeadsSection({
     }
   }
 
+  // Phase 3: Assignment History & Activity Timeline
+  const isAdminOrManager = currentUser?.role === "admin" || currentUser?.isManager === true;
+
+  async function fetchAssignmentHistory(leadId: number) {
+    setHistoryLoading(true);
+    setHistoryError("");
+    try {
+      const response = await fetch(`${API_URL}/leads/${leadId}/assignments`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.message || "Failed to load assignment history");
+      }
+      const data = await response.json();
+      setAssignmentHistory(data);
+    } catch (error) {
+      setHistoryError(error instanceof Error ? error.message : "Failed to load assignment history");
+      setAssignmentHistory([]);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
+
+  async function fetchActivityLog(leadId: number) {
+    setActivityLoading(true);
+    setActivityError("");
+    try {
+      const response = await fetch(`${API_URL}/leads/${leadId}/activity`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.message || "Failed to load activity log");
+      }
+      const data = await response.json();
+      setActivityLog(data);
+    } catch (error) {
+      setActivityError(error instanceof Error ? error.message : "Failed to load activity log");
+      setActivityLog([]);
+    } finally {
+      setActivityLoading(false);
+    }
+  }
+
+  function openAssignmentHistory() {
+    if (!selectedLead) return;
+    setAssignmentHistoryModalOpen(true);
+    fetchAssignmentHistory(selectedLead.id);
+  }
+
+  function openActivityTimeline() {
+    if (!selectedLead) return;
+    setActivityTimelineModalOpen(true);
+    fetchActivityLog(selectedLead.id);
+  }
+
   return (
     <div className="mt-8 grid gap-6 xl:grid-cols-3">
 
@@ -678,19 +886,54 @@ export default function LeadsSection({
                       #{selectedLead.id}
                     </h2>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void openLeadEditor(selectedLead.id);
-                    }}
-                    className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--foreground)] hover:bg-[var(--surface-hover)]"
-                  >
-                    Edit Lead
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void openLeadEditor(selectedLead.id);
+                      }}
+                      className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--foreground)] hover:bg-[var(--surface-hover)]"
+                    >
+                      Edit Lead
+                    </button>
 
-                  <span className="rounded-full border border-[var(--accent)] bg-[var(--surface-hover)] px-4 py-1.5 text-sm font-semibold capitalize text-[var(--accent)]">
-                    {selectedLead.status}
-                  </span>
+                    {isAdminOrManager && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setReassignModalOpen(true)}
+                          className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--foreground)] hover:bg-[var(--surface-hover)]"
+                        >
+                          Assign
+                        </button>
+                      </>
+                    )}
+
+                    {isAdminOrManager && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={openAssignmentHistory}
+                          disabled={historyLoading}
+                          className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--foreground)] hover:bg-[var(--surface-hover)] disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {historyLoading ? "Loading..." : "Assignment History"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={openActivityTimeline}
+                          disabled={activityLoading}
+                          className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--foreground)] hover:bg-[var(--surface-hover)] disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {activityLoading ? "Loading..." : "Activity Timeline"}
+                        </button>
+                      </>
+                    )}
+
+                    <span className="rounded-full border border-[var(--accent)] bg-[var(--surface-hover)] px-4 py-1.5 text-sm font-semibold capitalize text-[var(--accent)]">
+                      {selectedLead.workflowStatus}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="mt-6 space-y-6">
@@ -997,456 +1240,293 @@ export default function LeadsSection({
           </div>
         )}
 
-        {editingLead && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-            <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[#374151] bg-[#0F0F11] shadow-2xl">
-              {/* Modal Header */}
-              <div className="flex items-center justify-between border-b border-[#374151] bg-[#0A0A0A] px-6 py-4">
-                <h3 className="text-lg font-semibold text-[#F9FAFB]">
-                  Edit Lead #{editingLead.id}
-                </h3>
+{editingLead && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl text-[var(--foreground)]">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-hover)] px-6 py-4">
+              <h3 className="text-lg font-semibold text-[var(--foreground)]">
+                Edit Lead #{editingLead.id}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingLead(null)}
+                disabled={savingLead}
+                className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--foreground)] hover:bg-[var(--surface)] disabled:opacity-50"
+              >
+                Close
+              </button>
+            </div>
+
+            {/* Modal Body / Form */}
+            <form
+              className="flex-1 overflow-y-auto space-y-4 p-6 text-[var(--foreground)]"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void saveLeadDetails();
+              }}
+            >
+              {/* Customer Name */}
+              <div>
+                <label className="block text-sm font-medium text-[var(--secondary)]">
+                  Customer name
+                </label>
+                <input
+                  required
+                  maxLength={160}
+                  value={editCustomerName}
+                  onChange={(event) =>
+                    setEditCustomerName(event.target.value)
+                  }
+                  className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] focus:border-[var(--accent)] focus:outline-none"
+                />
+              </div>
+
+              {/* Customer Emails */}
+              <div className="space-y-3 border-t border-[var(--border)] pt-4">
+                <h5 className="text-sm font-semibold text-[var(--foreground)]">
+                  Customer email addresses
+                </h5>
+
+                {leadCustomerLoading ? (
+                  <p className="text-sm text-[var(--secondary)]">
+                    Loading contacts...
+                  </p>
+                ) : (
+                  <>
+                    {leadCustomer?.contacts
+                      ?.filter(
+                        (contact) =>
+                          contact.contactType === "email" &&
+                          (contact.isActive === true ||
+                            Number(contact.isActive) === 1) &&
+                          !removedContactIds.includes(contact.id)
+                      )
+                      .map((contact) => (
+                        <div
+                          key={contact.id}
+                          className="flex items-center gap-2"
+                        >
+                          <span className="flex-1 text-sm text-[var(--foreground)]">
+                            {contact.contactValue}
+                          </span>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRemovedContactIds((ids) => [
+                                ...ids,
+                                contact.id,
+                              ])
+                            }
+                            className="text-sm text-red-500 hover:text-red-600"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ))}
+                  </>
+                )}
+
+                {pendingCustomerEmails.map((email) => (
+                  <div
+                    key={email}
+                    className="flex items-center gap-2 text-sm"
+                  >
+                    <span className="flex-1 text-[var(--foreground)]">{email}</span>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPendingCustomerEmails((items) =>
+                          items.filter((item) => item !== email)
+                        )
+                      }
+                      className="text-red-500 hover:text-red-600"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+
+                <div className="flex gap-2">
+                  <input
+                    type="email"
+                    maxLength={254}
+                    value={newCustomerEmail}
+                    onChange={(event) =>
+                      setNewCustomerEmail(event.target.value)
+                    }
+                    placeholder="Add email address"
+                    className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] placeholder:text-[var(--secondary)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const value = newCustomerEmail.trim();
+
+                      if (
+                        value &&
+                        !pendingCustomerEmails.includes(value)
+                      ) {
+                        setPendingCustomerEmails((items) => [
+                          ...items,
+                          value,
+                        ]);
+                        setNewCustomerEmail("");
+                      }
+                    }}
+                    className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm text-[var(--foreground)] hover:bg-[var(--surface-hover)] disabled:opacity-50"
+                    disabled={!newCustomerEmail.trim()}
+                  >
+                    Add
+                  </button>
+                </div>
+              </div>
+
+              {/* Customer Phone Numbers */}
+              <div className="space-y-3 border-t border-[var(--border)] pt-4">
+                <h5 className="text-sm font-semibold text-[var(--foreground)]">
+                  Customer phone numbers
+                </h5>
+
+                {leadCustomer?.contacts
+                  ?.filter(
+                    (contact) =>
+                      contact.contactType === "phone" &&
+                      (contact.isActive === true ||
+                        Number(contact.isActive) === 1) &&
+                      !removedContactIds.includes(contact.id)
+                  )
+                  .map((contact) => (
+                    <div
+                      key={contact.id}
+                      className="flex items-center gap-2"
+                    >
+                      <span className="flex-1 text-sm text-[var(--foreground)]">
+                        {contact.contactValue}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRemovedContactIds((ids) => [
+                            ...ids,
+                            contact.id,
+                          ])
+                        }
+                        className="text-sm text-red-500 hover:text-red-600"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+
+                {pendingCustomerPhones.map((phone) => (
+                  <div
+                    key={phone}
+                    className="flex items-center gap-2 text-sm"
+                  >
+                    <span className="flex-1 text-[var(--foreground)]">{phone}</span>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPendingCustomerPhones((items) =>
+                          items.filter((item) => item !== phone)
+                        )
+                      }
+                      className="text-red-500 hover:text-red-600"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+
+                <div className="flex gap-2">
+                  <input
+                    type="tel"
+                    maxLength={40}
+                    value={newCustomerPhone}
+                    onChange={(event) =>
+                      setNewCustomerPhone(event.target.value)
+                    }
+                    placeholder="Add phone number"
+                    className="min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] placeholder:text-[var(--secondary)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const value = newCustomerPhone.trim();
+
+                      if (
+                        value &&
+                        !pendingCustomerPhones.includes(value)
+                      ) {
+                        setPendingCustomerPhones((items) => [
+                          ...items,
+                          value,
+                        ]);
+                        setNewCustomerPhone("");
+                      }
+                    }}
+                    className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm text-[var(--foreground)] hover:bg-[var(--surface-hover)] disabled:opacity-50"
+                    disabled={!newCustomerPhone.trim()}
+                  >
+                    Add
+                  </button>
+                </div>
+              </div>
+
+              {/* Notes */}
+              <div className="border-t border-[var(--border)] pt-4">
+                <label className="block text-sm font-medium text-[var(--secondary)]">
+                  Notes
+                </label>
+                <textarea
+                  maxLength={5000}
+                  rows={4}
+                  value={editNotes}
+                  onChange={(event) => setEditNotes(event.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] focus:border-[var(--accent)] focus:outline-none"
+                />
+              </div>
+
+              {editMessage && (
+                <p
+                  role={editError ? "alert" : "status"}
+                  className={`text-sm ${
+                    editError ? "text-red-500" : "text-emerald-500"
+                  }`}
+                >
+                  {editMessage}
+                </p>
+              )}
+
+              {/* Modal Footer Actions */}
+              <div className="flex justify-end gap-3 pt-4 border-t border-[var(--border)]">
                 <button
                   type="button"
                   onClick={() => setEditingLead(null)}
                   disabled={savingLead}
-                  className="rounded-lg border border-[#374151] px-3 py-1.5 text-sm text-[#F9FAFB] hover:bg-[#2C2C2E] disabled:opacity-50"
+                  className="rounded-lg border border-[var(--border)] px-5 py-2.5 text-sm font-medium text-[var(--foreground)] hover:bg-[var(--surface-hover)] disabled:opacity-50"
                 >
-                  Close
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingLead}
+                  className="rounded-lg bg-[var(--accent)] px-6 py-2.5 text-sm font-bold text-[var(--background)] hover:opacity-90 disabled:opacity-50"
+                >
+                  {savingLead ? "Saving..." : "Save Changes"}
                 </button>
               </div>
-
-              {/* Modal Body / Form */}
-              <form
-                className="flex-1 overflow-y-auto space-y-4 p-6 text-[#F9FAFB]"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void saveLeadDetails();
-                }}
-              >
-                <div>
-                  <label className="block text-sm font-medium text-[#9CA3AF]">
-                    Customer name
-                  </label>
-                  <input
-                    required
-                    maxLength={160}
-                    value={editCustomerName}
-                    onChange={(event) =>
-                      setEditCustomerName(event.target.value)
-                    }
-                    className="mt-1 w-full rounded-lg border border-[#374151] bg-[#0F0F11] px-3 py-2 text-sm text-[#F9FAFB] focus:border-[#FCD34D] focus:outline-none"
-                  />
-                </div>
-
-                <div className="space-y-3 border-t border-[#374151] pt-4">
-                  <h5 className="text-sm font-semibold text-[#F9FAFB]">
-                    Customer email addresses
-                  </h5>
-
-                  {leadCustomerLoading ? (
-                    <p className="text-sm text-[#9CA3AF]">
-                      Loading contacts...
-                    </p>
-                  ) : (
-                    <>
-                      {leadCustomer?.contacts
-                        .filter(
-                          (contact) =>
-                            contact.contactType === "email" &&
-                            (contact.isActive === true ||
-                              Number(contact.isActive) === 1) &&
-                            !removedContactIds.includes(contact.id)
-                        )
-                        .map((contact) => (
-                          <div
-                            key={contact.id}
-                            className="flex items-center gap-2"
-                          >
-                            <span className="flex-1 text-sm text-[#F9FAFB]">
-                              {contact.contactValue}
-                            </span>
-
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setRemovedContactIds((ids) => [
-                                  ...ids,
-                                  contact.id,
-                                ])
-                              }
-                              className="text-sm text-red-400 hover:text-red-300"
-                            >
-                              Remove
-                            </button>
-                          </div>
-                        ))}
-                    </>
-                  )}
-
-                  <div className="flex gap-2">
-                    <input
-                      type="email"
-                      maxLength={254}
-                      value={newCustomerEmail}
-                      onChange={(event) =>
-                        setNewCustomerEmail(event.target.value)
-                      }
-                      placeholder="Add email address"
-                      className="min-w-0 flex-1 rounded-lg border border-[#374151] bg-[#0F0F11] px-3 py-2 text-sm text-[#F9FAFB] placeholder:text-[#6B7280] focus:border-[#FCD34D] focus:outline-none"
-                    />
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const value = newCustomerEmail.trim();
-
-                        if (
-                          value &&
-                          !pendingCustomerEmails.includes(value)
-                        ) {
-                          setPendingCustomerEmails((items) => [
-                            ...items,
-                            value,
-                          ]);
-                          setNewCustomerEmail("");
-                        }
-                      }}
-                      className="rounded-lg border border-[#374151] px-3 py-2 text-sm text-[#F9FAFB] hover:bg-[#2C2C2E] disabled:opacity-50"
-                      disabled={!newCustomerEmail.trim()}
-                    >
-                      Add
-                    </button>
-                  </div>
-
-                  {pendingCustomerEmails.map((email) => (
-                    <div
-                      key={email}
-                      className="flex items-center gap-2 text-sm"
-                    >
-                      <span className="flex-1 text-[#F9FAFB]">{email}</span>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPendingCustomerEmails((items) =>
-                            items.filter((item) => item !== email)
-                          )
-                        }
-                        className="text-red-400 hover:text-red-300"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="space-y-3 border-t border-[#374151] pt-4">
-                  <h5 className="text-sm font-semibold text-[#F9FAFB]">
-                    Customer phone numbers
-                  </h5>
-
-                  {leadCustomer?.contacts
-                    .filter(
-                      (contact) =>
-                        contact.contactType === "phone" &&
-                        (contact.isActive === true ||
-                          Number(contact.isActive) === 1) &&
-                        !removedContactIds.includes(contact.id)
-                    )
-                    .map((contact) => (
-                      <div
-                        key={contact.id}
-                        className="flex items-center gap-2"
-                      >
-                        <span className="flex-1 text-sm text-[#F9FAFB]">
-                          {contact.contactValue}
-                        </span>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setRemovedContactIds((ids) => [
-                              ...ids,
-                              contact.id,
-                            ])
-                          }
-                          className="text-sm text-red-400 hover:text-red-300"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    ))}
-
-                  <div className="flex gap-2">
-                    <input
-                      type="tel"
-                      maxLength={40}
-                      value={newCustomerPhone}
-                      onChange={(event) =>
-                        setNewCustomerPhone(event.target.value)
-                      }
-                      placeholder="Add phone number"
-                      className="min-w-0 flex-1 rounded-lg border border-[#374151] bg-[#0F0F11] px-3 py-2 text-sm text-[#F9FAFB] placeholder:text-[#6B7280] focus:border-[#FCD34D] focus:outline-none"
-                    />
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const value = newCustomerPhone.trim();
-
-                        if (
-                          value &&
-                          !pendingCustomerPhones.includes(value)
-                        ) {
-                          setPendingCustomerPhones((items) => [
-                            ...items,
-                            value,
-                          ]);
-                          setNewCustomerPhone("");
-                        }
-                      }}
-                      className="rounded-lg border border-[#374151] px-3 py-2 text-sm text-[#F9FAFB] hover:bg-[#2C2C2E] disabled:opacity-50"
-                      disabled={!newCustomerPhone.trim()}
-                    >
-                      Add
-                    </button>
-                  </div>
-
-                  {pendingCustomerPhones.map((phone) => (
-                    <div
-                      key={phone}
-                      className="flex items-center gap-2 text-sm"
-                    >
-                      <span className="flex-1 text-[#F9FAFB]">{phone}</span>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPendingCustomerPhones((items) =>
-                            items.filter((item) => item !== phone)
-                          )
-                        }
-                        className="text-red-400 hover:text-red-300"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Flight itinerary */}
-                <div className="space-y-4 border-t border-[#374151] pt-4">
-                  <h5 className="text-sm font-semibold text-[#F9FAFB]">
-                    Flight itinerary
-                  </h5>
-
-                  {editFlightSegments.map((segment, index) => (
-                    <div
-                      key={index}
-                      className="space-y-3 rounded-lg border border-[#374151] bg-[#0A0A0A] p-3"
-                    >
-                      <div className="flex items-center justify-between">
-                        <p className="text-sm font-medium text-[#F9FAFB]">
-                          Flight segment {index + 1}
-                        </p>
-
-                        {editFlightSegments.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditFlightSegments((segments) =>
-                                segments.filter((_, i) => i !== index)
-                              )
-                            }
-                            className="text-sm text-red-400 hover:text-red-300"
-                          >
-                            Remove segment
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <FlightLocationPicker
-                          label="Departure"
-                          value={segment.origin}
-                          options={editLocationOptions}
-                          onChange={(location) =>
-                            setEditFlightSegments((segments) =>
-                              segments.map((item, i) =>
-                                i === index
-                                  ? { ...item, origin: location }
-                                  : item
-                              )
-                            )
-                          }
-                        />
-
-                        <FlightLocationPicker
-                          label="Destination"
-                          value={segment.destination}
-                          options={editLocationOptions}
-                          onChange={(location) =>
-                            setEditFlightSegments((segments) =>
-                              segments.map((item, i) =>
-                                i === index
-                                  ? { ...item, destination: location }
-                                  : item
-                              )
-                            )
-                          }
-                        />
-                      </div>
-
-                      <label className="block text-sm font-medium text-[#9CA3AF]">
-                        Departure date
-                        <input
-                          type="date"
-                          value={segment.departureDate}
-                          onChange={(event) =>
-                            setEditFlightSegments((segments) =>
-                              segments.map((item, i) =>
-                                i === index
-                                  ? {
-                                      ...item,
-                                      departureDate: event.target.value,
-                                    }
-                                  : item
-                              )
-                            )
-                          }
-                          className="mt-1 w-full rounded-lg border border-[#374151] bg-[#0F0F11] px-3 py-2 text-sm text-[#F9FAFB] focus:border-[#FCD34D] focus:outline-none"
-                        />
-                      </label>
-                    </div>
-                  ))}
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setEditFlightSegments((segments) => [
-                        ...segments,
-                        {
-                          origin: null,
-                          destination: null,
-                          departureDate: "",
-                        },
-                      ])
-                    }
-                    className="rounded-lg border border-[#374151] px-3 py-2 text-sm font-medium text-[#F9FAFB] hover:bg-[#2C2C2E]"
-                  >
-                    + Add flight segment
-                  </button>
-                </div>
-
-                {/* Passengers and cabin class */}
-                <div className="space-y-4 border-t border-[#374151] pt-4">
-                  <h5 className="text-sm font-semibold text-[#F9FAFB]">
-                    Passengers
-                  </h5>
-
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <label className="block text-sm font-medium text-[#9CA3AF]">
-                      Adults
-                      <input
-                        type="number"
-                        min={1}
-                        value={editAdults}
-                        onChange={(event) =>
-                          setEditAdults(Math.max(1, Number(event.target.value)))
-                        }
-                        className="mt-1 w-full rounded-lg border border-[#374151] bg-[#0F0F11] px-3 py-2 text-sm text-[#F9FAFB] focus:border-[#FCD34D] focus:outline-none"
-                      />
-                    </label>
-
-                    <label className="block text-sm font-medium text-[#9CA3AF]">
-                      Children
-                      <input
-                        type="number"
-                        min={0}
-                        value={editChildren}
-                        onChange={(event) =>
-                          setEditChildren(Math.max(0, Number(event.target.value)))
-                        }
-                        className="mt-1 w-full rounded-lg border border-[#374151] bg-[#0F0F11] px-3 py-2 text-sm text-[#F9FAFB] focus:border-[#FCD34D] focus:outline-none"
-                      />
-                    </label>
-
-                    <label className="block text-sm font-medium text-[#9CA3AF]">
-                      Infants
-                      <input
-                        type="number"
-                        min={0}
-                        value={editInfants}
-                        onChange={(event) =>
-                          setEditInfants(Math.max(0, Number(event.target.value)))
-                        }
-                        className="mt-1 w-full rounded-lg border border-[#374151] bg-[#0F0F11] px-3 py-2 text-sm text-[#F9FAFB] focus:border-[#FCD34D] focus:outline-none"
-                      />
-                    </label>
-                  </div>
-
-                  <label className="block text-sm font-medium text-[#9CA3AF]">
-                    Cabin class
-                    <select
-                      value={editCabinClass}
-                      onChange={(event) =>
-                        setEditCabinClass(event.target.value)
-                      }
-                      className="mt-1 w-full rounded-lg border border-[#374151] bg-[#0F0F11] px-3 py-2 text-sm text-[#F9FAFB] focus:border-[#FCD34D] focus:outline-none"
-                    >
-                      <option value="economy">Economy</option>
-                      <option value="premium_economy">Premium Economy</option>
-                      <option value="business">Business</option>
-                      <option value="first_class">First Class</option>
-                    </select>
-                  </label>
-                </div>
-
-                <div className="border-t border-[#374151] pt-4">
-                  <label className="block text-sm font-medium text-[#9CA3AF]">
-                    Notes
-                    <textarea
-                      maxLength={5000}
-                      rows={4}
-                      value={editNotes}
-                      onChange={(event) => setEditNotes(event.target.value)}
-                      className="mt-1 w-full rounded-lg border border-[#374151] bg-[#0F0F11] px-3 py-2 text-sm text-[#F9FAFB] focus:border-[#FCD34D] focus:outline-none"
-                    />
-                  </label>
-                </div>
-
-                {editMessage && (
-                  <p
-                    role={editError ? "alert" : "status"}
-                    className={`text-sm ${
-                      editError ? "text-red-400" : "text-emerald-400"
-                    }`}
-                  >
-                    {editMessage}
-                  </p>
-                )}
-
-                <div className="flex justify-end gap-3 border-t border-[#374151] pt-4">
-                  <button
-                    type="button"
-                    onClick={() => setEditingLead(null)}
-                    disabled={savingLead}
-                    className="rounded-lg border border-[#374151] px-5 py-2.5 text-sm font-medium text-[#F9FAFB] hover:bg-[#2C2C2E] disabled:opacity-50"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={savingLead}
-                    className="rounded-lg bg-[#FCD34D] px-6 py-2.5 text-sm font-bold text-[#0A0A0A] hover:bg-[#EAB308] disabled:opacity-50"
-                  >
-                    {savingLead ? "Saving..." : "Save Changes"}
-                  </button>
-                </div>
-              </form>
-            </div>
+            </form>
           </div>
-        )}
+        </div>
+      )}
 
         {initialLeadId === undefined && (
           <>
@@ -1471,20 +1551,18 @@ export default function LeadsSection({
                 className="w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm outline-none focus:border-blue-500"
               />
 
-              <select
-                aria-label="Filter leads by status"
+              <CustomSelect
                 value={statusFilter}
-                onChange={(event) => setStatusFilter(event.target.value)}
-                className="w-full rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-sm"
-              >
-                <option value="all">All statuses</option>
-                <option value="new">New</option>
-                <option value="contacted">Contacted</option>
-                <option value="qualified">Qualified</option>
-                <option value="quoted">Quoted</option>
-                <option value="won">Won</option>
-                <option value="lost">Lost</option>
-              </select>
+                onChange={setStatusFilter}
+                options={[
+                  { value: "all", label: "All statuses" },
+                  { value: "new", label: "New" },
+                  { value: "processing", label: "Processing" },
+                  { value: "sold", label: "Sold" },
+                  { value: "closed", label: "Closed" },
+                ]}
+                aria-label="Filter leads by status"
+              />
             </div>
 
             <div className="mt-5 overflow-x-auto">
@@ -1594,7 +1672,7 @@ export default function LeadsSection({
 
                           <td className="border-b border-[var(--border)] px-4 py-4">
                             <span className="inline-flex rounded-full border border-[var(--accent)]/40 bg-[var(--surface-hover)] px-3 py-1 text-xs font-semibold capitalize text-[var(--accent)]">
-                              {lead.status}
+                              {lead.workflowStatus}
                             </span>
                           </td>
 
@@ -1675,19 +1753,18 @@ export default function LeadsSection({
                   Import format
                 </label>
 
-                <select
+                <CustomSelect
                   value={flightOptionFormat}
-                  onChange={(event) =>
-                    setFlightOptionFormat(
-                      event.target.value as "json" | "sabre"
-                    )
+                  onChange={(value) =>
+                    setFlightOptionFormat(value as "json" | "sabre")
                   }
+                  options={[
+                    { value: "json", label: "JSON" },
+                    { value: "sabre", label: "Sabre (Coming later)" },
+                  ]}
                   disabled={flightOptionSaving}
-                  className="w-full rounded-lg border border-[var(--border)] px-3 py-2"
-                >
-                  <option value="json">JSON</option>
-                  <option value="sabre">Sabre (Coming later)</option>
-                </select>
+                  aria-label="Import format"
+                />
               </div>
 
               <div>
@@ -1799,68 +1876,70 @@ export default function LeadsSection({
 
       {previewFlightOption && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[#374151] bg-[#0F0F11] shadow-2xl">
+          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl">
 
             {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-[#374151] bg-[#0A0A0A] px-6 py-4">
-              <h3 className="text-lg font-semibold text-[#F9FAFB]">Email Preview</h3>
+            <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-hover)] px-6 py-4">
+              <h3 className="text-lg font-semibold text-[var(--foreground)]">Email Preview</h3>
               <button
                 type="button"
                 onClick={() => setPreviewFlightOption(null)}
-                className="rounded-lg border border-[#374151] px-3 py-1.5 text-sm text-[#F9FAFB] hover:bg-[#2C2C2E]"
+                className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--foreground)] hover:bg-[var(--surface)]"
               >
                 Close
               </button>
             </div>
 
           {/* HTML Preview Container */}
-            <div className="flex-1 overflow-y-auto bg-[#0F0F11] p-4">
+            <div className="flex-1 overflow-y-auto bg-[var(--background)] p-4">
               {previewHtml ? (
                 <iframe
                   title="Flight Quote Email Preview"
-                  sandbox=""
+                  sandbox="allow-scripts allow-same-origin"
                   srcDoc={previewHtml}
-                  className="h-[520px] w-full rounded-lg border border-[#374151] bg-[#0F0F11]"
+                  className="h-full w-full rounded-lg bg-[var(--background)]"
+                  style={{ minHeight: '520px' }}
                 />
               ) : previewError ? (
-                <div className="flex h-64 items-center justify-center text-sm text-red-500">
+                <div className="flex h-64 items-center justify-center text-sm text-[var(--error)]">
                   {previewError}
                 </div>
               ) : (
-                <div className="flex h-64 items-center justify-center text-[#9CA3AF]">
+                <div className="flex h-64 items-center justify-center text-[var(--secondary)]">
                   Loading preview...
                 </div>
               )}
             </div>
 
             {/* Modal Footer (Email Selection & Send) */}
-            <div className="border-t border-[#374151] bg-[#1C1C1E] p-6">
-              <label className="mb-2 block text-sm font-medium text-[#F9FAFB]">
+            <div className="border-t border-[var(--border)] bg-[var(--surface)] p-6">
+              <label className="mb-2 block text-sm font-medium text-[var(--foreground)]">
                 Customer Email Address
               </label>
 
               {activeEmailContacts.length > 0 ? (
-                <select
+                <CustomSelect
                   value={quoteRecipientEmail}
-                  onChange={(event) => setQuoteRecipientEmail(event.target.value)}
+                  onChange={setQuoteRecipientEmail}
+                  options={[
+                    { value: "", label: "Select an email address" },
+                    ...activeEmailContacts.map((contact) => ({
+                      value: contact.contactValue,
+                      label: contact.contactValue,
+                    })),
+                  ]}
                   disabled={quoteSending}
-                  className="mb-4 w-full rounded-lg border border-[#374151] bg-[#0F0F11] px-3 py-2 text-sm text-[#F9FAFB] focus:border-[#D4AF37] focus:outline-none disabled:opacity-50"
-                >
-                  <option value="">Select an email address</option>
-                  {activeEmailContacts.map((contact) => (
-                    <option key={contact.id} value={contact.contactValue}>
-                      {contact.contactValue}
-                    </option>
-                  ))}
-                </select>
+                  aria-label="Customer email address"
+                  className="mb-4"
+                />
               ) : (
-                <p className="mb-4 text-sm text-red-500">
+                <p className="mb-4 text-sm text-[var(--error)]">
                   No active customer email address is available.
                 </p>
               )}
 
               {quoteMessage && (
-                <p className={`mb-4 text-sm ${quoteError ? 'text-red-500' : 'text-emerald-500'}`}>
+                <p className={`mb-4 text-sm ${quoteError ? 'text-[var(--error)]' : 'text-[var(--success)]'}`}>
                   {quoteMessage}
                 </p>
               )}
@@ -1870,7 +1949,7 @@ export default function LeadsSection({
                   type="button"
                   onClick={() => setPreviewFlightOption(null)}
                   disabled={quoteSending}
-                  className="rounded-lg border border-[#374151] px-5 py-2.5 text-sm font-medium text-[#F9FAFB] hover:bg-[#2C2C2E] disabled:opacity-50"
+                  className="rounded-lg border border-[var(--border)] px-5 py-2.5 text-sm font-medium text-[var(--foreground)] hover:bg-[var(--surface-hover)] disabled:opacity-50"
                 >
                   Cancel
                 </button>
@@ -1878,7 +1957,7 @@ export default function LeadsSection({
                   type="button"
                   onClick={() => void handleSendFlightQuote()}
                   disabled={quoteSending || !quoteRecipientEmail || activeEmailContacts.length === 0}
-                  className="rounded-lg bg-[#FCD34D] px-6 py-2.5 text-sm font-bold text-[#0A0A0A] hover:bg-[#EAB308] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="rounded-lg bg-[var(--accent)] px-6 py-2.5 text-sm font-bold text-[var(--accent-foreground)] hover:bg-[var(--accent)]/90 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {quoteSending ? 'Sending...' : 'Send Quote'}
                 </button>
@@ -1887,6 +1966,211 @@ export default function LeadsSection({
           </div>
         </div>
       )}
+
+      {/* Assignment History Modal */}
+      {assignmentHistoryModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 text-[var(--foreground)] shadow-xl">
+            <div className="mb-5 flex items-center justify-between gap-3">
+              <h2 className="text-lg font-semibold text-[var(--foreground)]">Assignment History</h2>
+              <button
+                type="button"
+                onClick={() => setAssignmentHistoryModalOpen(false)}
+                className="rounded-lg px-3 py-2 text-[var(--secondary)] hover:bg-[var(--surface-hover)]"
+              >
+                ✕
+              </button>
+            </div>
+
+            {historyError ? (
+              <div className="text-center py-8 text-red-500">
+                <p>{historyError}</p>
+                <button
+                  type="button"
+                  onClick={() => selectedLead && fetchAssignmentHistory(selectedLead.id)}
+                  className="mt-4 rounded-lg border border-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--accent)] hover:bg-[var(--surface)]"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : historyLoading ? (
+              <div className="text-center py-8">
+                <div className="inline-flex h-8 w-8 animate-spin rounded-full border-2 border-[var(--accent)] border-t-transparent" />
+                <p className="mt-3 text-[var(--secondary)]">Loading assignment history...</p>
+              </div>
+            ) : assignmentHistory.length === 0 ? (
+              <div className="text-center py-8 text-[var(--secondary)]">
+                No assignment history found for this lead.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {assignmentHistory.map((record) => (
+                  <div
+                    key={record.id}
+                    className="rounded-lg border border-[var(--border)] bg-[var(--surface-hover)] p-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-3">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${
+                            record.assignmentType === "initial"
+                              ? "bg-blue-500/10 text-blue-400 border border-blue-500/20"
+                              : record.assignmentType === "take_lead"
+                              ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                              : "bg-amber-500/10 text-amber-400 border border-amber-500/20"
+                          }`}
+                        >
+                          {record.assignmentType.replace("_", " ")}
+                        </span>
+                        <span className="text-sm text-[var(--secondary)]">
+                          {new Date(record.assignedAt).toLocaleString()}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3 text-sm">
+                      <div>
+                        <p className="text-[var(--secondary)]">Previous Agent</p>
+                        <p className="font-medium text-[var(--foreground)]">
+                          {record.previousAgentName || "— (Unassigned)"}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[var(--secondary)]">New Agent</p>
+                        <p className="font-medium text-[var(--foreground)]">
+                          {record.newAgentName}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[var(--secondary)]">Assigned By</p>
+                        <p className="font-medium text-[var(--foreground)]">
+                          {record.assignedByUserName}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Activity Timeline Modal */}
+      {activityTimelineModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 text-[var(--foreground)] shadow-xl">
+            <div className="mb-5 flex items-center justify-between gap-3">
+              <h2 className="text-lg font-semibold text-[var(--foreground)]">Activity Timeline</h2>
+              <button
+                type="button"
+                onClick={() => setActivityTimelineModalOpen(false)}
+                className="rounded-lg px-3 py-2 text-[var(--secondary)] hover:bg-[var(--surface-hover)]"
+              >
+                ✕
+              </button>
+            </div>
+
+            {activityError ? (
+              <div className="text-center py-8 text-red-500">
+                <p>{activityError}</p>
+                <button
+                  type="button"
+                  onClick={() => selectedLead && fetchActivityLog(selectedLead.id)}
+                  className="mt-4 rounded-lg border border-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--accent)] hover:bg-[var(--surface)]"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : activityLoading ? (
+              <div className="text-center py-8">
+                <div className="inline-flex h-8 w-8 animate-spin rounded-full border-2 border-[var(--accent)] border-t-transparent" />
+                <p className="mt-3 text-[var(--secondary)]">Loading activity log...</p>
+              </div>
+            ) : activityLog.length === 0 ? (
+              <div className="text-center py-8 text-[var(--secondary)]">
+                No activity recorded for this lead.
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {activityLog.map((activity) => (
+                  <div
+                    key={activity.id}
+                    className="relative pl-6 border-l border-[var(--border)] pb-6 last:pb-0 last:border-0"
+                  >
+                    <div className="absolute left-0 top-1 -translate-x-1/2 flex h-3 w-3 items-center justify-center rounded-full bg-[var(--accent)] border-2 border-[var(--surface)]" />
+                    <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-hover)] p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span
+                          className="inline-flex rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 text-xs font-medium capitalize text-[var(--foreground)]"
+                        >
+                          {activity.eventType.replace("_", " ")}
+                        </span>
+                        <span className="text-xs text-[var(--secondary)]">
+                          {new Date(activity.createdAt).toLocaleString()}
+                        </span>
+                      </div>
+                      <p className="mt-2 text-sm text-[var(--secondary)]">
+                        By {activity.userName}
+                      </p>
+
+                      {(activity.oldValue !== undefined && activity.oldValue !== null) || (activity.newValue !== undefined && activity.newValue !== null) ? (
+                        <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 text-sm">
+                          {activity.oldValue !== undefined && activity.oldValue !== null && (() => {
+                            const oldVal = activity.oldValue;
+                            const displayValue = typeof oldVal === "object" && oldVal !== null
+                              ? JSON.stringify(oldVal, null, 2)
+                              : String(oldVal);
+                            return (
+                              <div>
+                                <p className="text-[var(--secondary)]">Previous Value</p>
+                                <pre className="mt-1 overflow-x-auto whitespace-pre-wrap text-xs text-[var(--foreground)] bg-[var(--surface)] p-2 rounded">
+                                  {displayValue}
+                                </pre>
+                              </div>
+                            );
+                          })()}
+                          {activity.newValue !== undefined && activity.newValue !== null && (() => {
+                            const newVal = activity.newValue;
+                            const displayValue = typeof newVal === "object" && newVal !== null
+                              ? JSON.stringify(newVal, null, 2)
+                              : String(newVal);
+                            return (
+                              <div>
+                                <p className="text-[var(--secondary)]">New Value</p>
+                                <pre className="mt-1 overflow-x-auto whitespace-pre-wrap text-xs text-[var(--accent)] bg-[var(--surface)] p-2 rounded">
+                                  {displayValue}
+                                </pre>
+                              </div>
+                            );
+                          })()}
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Reassign Modal */}
+      <ReassignModal
+        isOpen={reassignModalOpen}
+        onClose={() => {
+          setReassignModalOpen(false);
+          setReassignModalError("");
+          setReassignModalSuccess("");
+        }}
+        onReassign={handleReassignFromModal}
+        leadId={selectedLead?.id ?? 0}
+        currentAgentId={selectedLead?.assignedAgentId ?? null}
+        currentAgentName={selectedLead?.assignedAgentName ?? null}
+        loading={reassignModalLoading}
+        error={reassignModalError}
+        success={reassignModalSuccess}
+      />
     </div>
   );
 }

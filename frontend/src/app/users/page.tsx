@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import CrmDashboard from "../CrmDashboard";
 import type { AuthUser } from "../LoginForm";
+import { ToastProvider } from "../components/ToastProvider";
 
 export default function UsersPage() {
   const router = useRouter();
@@ -58,11 +59,13 @@ export default function UsersPage() {
   }
 
   return (
-    <CrmDashboard
-      accessToken={accessToken}
-      currentUser={currentUser}
-      onLogout={handleLogout}
-      initialSection="Users"
-    />
+    <ToastProvider>
+      <CrmDashboard
+        accessToken={accessToken}
+        currentUser={currentUser}
+        onLogout={handleLogout}
+        initialSection="Users"
+      />
+    </ToastProvider>
   );
 }

@@ -110,24 +110,24 @@ export default function AirlinesSettings({
 
   return (
     <section className="mt-8">
-      <div className="rounded-2xl border border-slate-200 bg-white p-6">
-        <h3 className="text-lg font-semibold text-slate-900">
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--background)] p-6">
+        <h3 className="text-lg font-semibold text-[var(--foreground)]">
           Airlines
         </h3>
 
-        <p className="mt-1 text-sm text-slate-500">
+        <p className="mt-1 text-sm text-[var(--secondary)]">
           Airline logos are discovered automatically from the backend
           airlines folder. Enter the display name used in the CRM.
         </p>
 
         {loading ? (
-          <p className="mt-6 text-sm text-slate-500">
+          <p className="mt-6 text-sm text-[var(--secondary)]">
             Loading airline logos...
           </p>
         ) : error && airlines.length === 0 ? (
-          <p className="mt-6 text-sm text-red-600">{error}</p>
+          <p className="mt-6 text-sm text-[var(--error)]">{error}</p>
         ) : airlines.length === 0 ? (
-          <div className="mt-6 rounded-xl bg-slate-50 p-5 text-sm text-slate-600">
+          <div className="mt-6 rounded-xl bg-[var(--surface)] p-5 text-sm text-[var(--secondary)]">
             No airline logo images found.
 
             <p className="mt-2">
@@ -147,9 +147,9 @@ export default function AirlinesSettings({
             {airlines.map((airline) => (
               <div
                 key={airline.code}
-                className="flex flex-col gap-4 rounded-xl border border-slate-200 p-4 sm:flex-row sm:items-center"
+                className="flex flex-col gap-4 rounded-xl border border-[var(--border)] p-4 sm:flex-row sm:items-center"
               >
-                <div className="flex h-16 w-24 shrink-0 items-center justify-center rounded-lg bg-slate-50 p-2">
+                <div className="flex h-16 w-24 shrink-0 items-center justify-center rounded-lg bg-[var(--surface)] p-2">
                   <img
                     src={`${API_URL}${airline.logoUrl}`}
                     alt={`${airline.code} logo`}
@@ -158,14 +158,14 @@ export default function AirlinesSettings({
                 </div>
 
                 <div className="w-20 shrink-0">
-                  <p className="text-xs text-slate-500">Airline code</p>
-                  <p className="font-semibold text-slate-900">
+                  <p className="text-xs text-[var(--secondary)]">Airline code</p>
+                  <p className="font-semibold text-[var(--foreground)]">
                     {airline.code}
                   </p>
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  <label className="mb-1 block text-xs font-medium text-slate-500">
+                  <label className="mb-1 block text-xs font-medium text-[var(--secondary)]">
                     Display name
                   </label>
 
@@ -177,13 +177,13 @@ export default function AirlinesSettings({
                     }
                     maxLength={160}
                     placeholder="Enter airline name"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-500"
+                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] placeholder:text-[var(--secondary)] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20"
                   />
                 </div>
 
                 <div className="flex shrink-0 flex-col items-start gap-2">
                   {airline.mapped && (
-                    <span className="text-xs text-green-700">
+                    <span className="text-xs text-[var(--success)]">
                       Mapped
                     </span>
                   )}
@@ -195,7 +195,7 @@ export default function AirlinesSettings({
                       savingCode !== null ||
                       !airline.name.trim()
                     }
-                    className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="rounded-lg bg-[var(--foreground)] px-4 py-2 text-sm font-semibold text-[var(--background)] hover:bg-[var(--foreground)]/90 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {savingCode === airline.code ? "Saving..." : "Save"}
                   </button>
@@ -206,18 +206,18 @@ export default function AirlinesSettings({
         )}
 
         {error && airlines.length > 0 && (
-          <p className="mt-4 text-sm text-red-600">{error}</p>
+          <p className="mt-4 text-sm text-[var(--error)]">{error}</p>
         )}
 
         {message && (
-          <p className="mt-4 text-sm text-green-700">{message}</p>
+          <p className="mt-4 text-sm text-[var(--success)]">{message}</p>
         )}
 
         {!loading && airlines.length > 0 && (
           <button
             type="button"
             onClick={() => void loadAirlines()}
-            className="mt-5 text-sm font-medium text-slate-600 underline"
+            className="mt-5 text-sm font-medium text-[var(--accent)] underline"
           >
             Refresh airline list
           </button>

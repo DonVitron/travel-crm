@@ -253,9 +253,9 @@ const [cabinClass, setCabinClass] = useState("business");
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-6">
-      <h3 className="text-lg font-semibold">Create a lead</h3>
-      <p className="mt-1 text-sm text-slate-500">
+    <section className="rounded-2xl border border-[var(--border)] bg-[var(--background)] p-6">
+      <h3 className="text-lg font-semibold text-[var(--foreground)]">Create a lead</h3>
+      <p className="mt-1 text-sm text-[var(--secondary)]">
         Add a new customer inquiry to your CRM.
       </p>
 
@@ -263,7 +263,7 @@ const [cabinClass, setCabinClass] = useState("business");
         <div>
           <label
             htmlFor="customerName"
-            className="mb-1 block text-sm font-medium"
+            className="mb-1 block text-sm font-medium text-[var(--foreground)]"
           >
             Customer name *
           </label>
@@ -274,14 +274,14 @@ const [cabinClass, setCabinClass] = useState("business");
             maxLength={160}
             value={customerName}
             onChange={(event) => setCustomerName(event.target.value)}
-            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+            className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] placeholder:text-[var(--secondary)] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20"
           />
         </div>
 
         <div>
           <label
             htmlFor="customerEmail"
-            className="mb-1 block text-sm font-medium"
+            className="mb-1 block text-sm font-medium text-[var(--foreground)]"
           >
             Email
           </label>
@@ -292,14 +292,14 @@ const [cabinClass, setCabinClass] = useState("business");
             maxLength={254}
             value={customerEmail}
             onChange={(event) => setCustomerEmail(event.target.value)}
-            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+            className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] placeholder:text-[var(--secondary)] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20"
           />
         </div>
 
         <div>
           <label
             htmlFor="customerPhone"
-            className="mb-1 block text-sm font-medium"
+            className="mb-1 block text-sm font-medium text-[var(--foreground)]"
           >
             Phone
           </label>
@@ -310,22 +310,22 @@ const [cabinClass, setCabinClass] = useState("business");
             maxLength={40}
             value={customerPhone}
             onChange={(event) => setCustomerPhone(event.target.value)}
-            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+            className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] placeholder:text-[var(--secondary)] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20"
           />
         </div>
 
         {/* Flight details - optional */}
-        <div className="space-y-5 rounded-xl border border-slate-200 p-4">
+        <div className="space-y-5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="font-semibold text-sm">Flight itinerary</h4>
-              <span className="text-xs text-slate-500">
+              <h4 className="font-semibold text-sm text-[var(--foreground)]">Flight itinerary</h4>
+              <span className="text-xs text-[var(--secondary)]">
                 Optional
               </span>
             </div>
 
             {airportsLoading && (
-              <p className="mt-3 text-sm text-slate-500">
+              <p className="mt-3 text-sm text-[var(--secondary)]">
                 Loading city and airport data...
               </p>
             )}
@@ -337,7 +337,7 @@ const [cabinClass, setCabinClass] = useState("business");
             )}
 
             {!airportsLoading && !airportError && (
-              <p className="mt-2 text-xs text-slate-500">
+              <p className="mt-2 text-xs text-[var(--secondary)]">
                 Search by city name, airport name, or IATA code. Choose
                 either a city or a specific airport.
               </p>
@@ -347,10 +347,10 @@ const [cabinClass, setCabinClass] = useState("business");
               {segments.map((segment, index) => (
                 <div
                   key={index}
-                  className="rounded-xl border border-slate-200 bg-slate-50 p-4"
+                  className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4"
                 >
                   <div className="mb-4 flex items-center justify-between">
-                    <h5 className="text-sm font-semibold">
+                    <h5 className="text-sm font-semibold text-[var(--foreground)]">
                       Segment {index + 1}
                     </h5>
 
@@ -358,7 +358,7 @@ const [cabinClass, setCabinClass] = useState("business");
                       <button
                         type="button"
                         onClick={() => removeSegment(index)}
-                        className="text-xs font-medium text-red-600 hover:text-red-700"
+                        className="text-xs font-medium text-red-500 hover:text-red-600"
                       >
                         Remove
                       </button>
@@ -388,7 +388,7 @@ const [cabinClass, setCabinClass] = useState("business");
                   <div className="mt-4">
                     <label
                       htmlFor={`departureDate-${index}`}
-                      className="mb-1 block text-sm font-medium"
+                      className="mb-1 block text-sm font-medium text-[var(--foreground)]"
                     >
                       Departure date
                     </label>
@@ -401,7 +401,7 @@ const [cabinClass, setCabinClass] = useState("business");
                           departureDate: event.target.value,
                         })
                       }
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)]"
                     />
                   </div>
                 </div>
@@ -411,18 +411,18 @@ const [cabinClass, setCabinClass] = useState("business");
             <button
               type="button"
               onClick={addSegment}
-              className="mt-4 rounded-xl border border-blue-300 px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50"
+              className="mt-4 rounded-xl border border-[var(--accent)]/30 bg-[var(--surface-hover)] px-4 py-2 text-sm font-medium text-[var(--accent)] hover:bg-[var(--accent)]/10"
             >
               + Add flight segment
             </button>
           </div>
 
-          <div className="border-t border-slate-200 pt-4">
-            <h4 className="font-semibold text-sm">Passengers</h4>
+          <div className="border-t border-[var(--border)] pt-4">
+            <h4 className="font-semibold text-sm text-[var(--foreground)]">Passengers</h4>
 
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
-                <label htmlFor="adults" className="mb-1 block text-sm font-medium">
+                <label htmlFor="adults" className="mb-1 block text-sm font-medium text-[var(--foreground)]">
                   Adults
                 </label>
                 <input
@@ -432,12 +432,12 @@ const [cabinClass, setCabinClass] = useState("business");
                   max={999}
                   value={adults}
                   onChange={(event) => setAdults(Number(event.target.value))}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)]"
                 />
               </div>
 
               <div>
-                <label htmlFor="children" className="mb-1 block text-sm font-medium">
+                <label htmlFor="children" className="mb-1 block text-sm font-medium text-[var(--foreground)]">
                   Children
                 </label>
                 <input
@@ -447,12 +447,12 @@ const [cabinClass, setCabinClass] = useState("business");
                   max={999}
                   value={children}
                   onChange={(event) => setChildren(Number(event.target.value))}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)]"
                 />
               </div>
 
               <div>
-                <label htmlFor="infants" className="mb-1 block text-sm font-medium">
+                <label htmlFor="infants" className="mb-1 block text-sm font-medium text-[var(--foreground)]">
                   Infants
                 </label>
                 <input
@@ -462,16 +462,16 @@ const [cabinClass, setCabinClass] = useState("business");
                   max={999}
                   value={infants}
                   onChange={(event) => setInfants(Number(event.target.value))}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)]"
                 />
               </div>
             </div>
           </div>
 
-          <div className="border-t border-slate-200 pt-4">
+          <div className="border-t border-[var(--border)] pt-4">
             <label
               htmlFor="cabinClass"
-              className="mb-1 block text-sm font-medium"
+              className="mb-1 block text-sm font-medium text-[var(--foreground)]"
             >
               Cabin class
             </label>
@@ -479,7 +479,7 @@ const [cabinClass, setCabinClass] = useState("business");
               id="cabinClass"
               value={cabinClass}
               onChange={(event) => setCabinClass(event.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)]"
             >
               {CABIN_CLASSES.map((item) => (
                 <option key={item.value} value={item.value}>
@@ -493,7 +493,7 @@ const [cabinClass, setCabinClass] = useState("business");
         <div>
           <label
             htmlFor="leadNotes"
-            className="mb-1 block text-sm font-medium"
+            className="mb-1 block text-sm font-medium text-[var(--foreground)]"
           >
             Notes
           </label>
@@ -504,7 +504,7 @@ const [cabinClass, setCabinClass] = useState("business");
             maxLength={5000}
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
-            className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+            className="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] placeholder:text-[var(--secondary)] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/20"
           />
         </div>
 
@@ -512,7 +512,7 @@ const [cabinClass, setCabinClass] = useState("business");
           <p
             role={isError ? "alert" : "status"}
             className={`text-sm ${
-              isError ? "text-red-600" : "text-green-700"
+              isError ? "text-[var(--error)]" : "text-[var(--success)]"
             }`}
           >
             {message}
@@ -522,7 +522,7 @@ const [cabinClass, setCabinClass] = useState("business");
         <button
           type="submit"
           disabled={submitting}
-          className="w-full rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+          className="w-full rounded-xl bg-[var(--accent)] px-4 py-3 text-sm font-semibold text-[var(--accent-foreground)] hover:bg-[var(--accent)]/90 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {submitting ? "Creating lead..." : "Create lead"}
         </button>

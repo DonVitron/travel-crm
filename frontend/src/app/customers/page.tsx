@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import CrmDashboard from "../CrmDashboard";
 import type { AuthUser } from "../LoginForm";
 import BackendStatus from "../BackendStatus";
+import { ToastProvider } from "../components/ToastProvider";
 
 export default function CustomersPage() {
   const router = useRouter();
@@ -47,12 +48,14 @@ export default function CustomersPage() {
 
   return (
     <>
-      <CrmDashboard
-        accessToken={accessToken}
-        currentUser={currentUser!}
-        onLogout={handleLogout}
-        initialSection="Customers"
-      />
+      <ToastProvider>
+        <CrmDashboard
+          accessToken={accessToken}
+          currentUser={currentUser!}
+          onLogout={handleLogout}
+          initialSection="Customers"
+        />
+      </ToastProvider>
 
       <div className="fixed bottom-4 right-4 z-50">
         <BackendStatus />

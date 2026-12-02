@@ -27,8 +27,23 @@ export type UpdateClientFromLeadInput = {
   notes?: string | null;
 };
 
+export type CreateClientInput = {
+  fullName: string;
+  email?: string;
+  phone?: string;
+  notes?: string | null;
+};
+
+export type UpdateClientInput = {
+  fullName?: string;
+  email?: string | null;
+  phone?: string | null;
+  notes?: string | null;
+};
+
 type ClientRow = {
   id: number;
+  customerId: string;
   fullName: string;
   email: string | null;
   phone: string | null;
@@ -52,7 +67,17 @@ export class ClientsService {
     return search;
   }
 
-  async list(user: AuthenticatedUser, paging: PageParams, search: string) {
+  async list(
+    user: AuthenticatedUser,
+    paging: PageParams,
+    search: string,
+    filters?: {
+      createdAtFrom?: string;
+      createdAtTo?: string;
+      leadCountBucket?: string; // '0', '1-5', '6-20', '21+'
+      leadStatus?: string; // 'active', 'sold', 'closed'
+    },
+  ) {
     const isAdmin = user.role === 'admin';
 
     // Agents only see clients that have at least one lead assigned to them.
@@ -70,9 +95,12 @@ export class ClientsService {
           c.full_name LIKE ?
           OR c.email LIKE ?
           OR c.phone LIKE ?
+          OR c.customer_id LIKE ?
         )`
       : '';
 
+    // Build filter conditions
+    const filterConditions: string[] = [];
     const filterParams: Array<string | number> = [];
 
     if (!isAdmin) {
@@ -81,15 +109,61 @@ export class ClientsService {
 
     if (search) {
       const pattern = `%${search}%`;
-      filterParams.push(pattern, pattern, pattern);
+      filterParams.push(pattern, pattern, pattern, pattern);
     }
 
+    // Date range filters
+    if (filters?.createdAtFrom) {
+      filterConditions.push('c.created_at >= ?');
+      filterParams.push(filters.createdAtFrom);
+    }
+    if (filters?.createdAtTo) {
+      filterConditions.push('c.created_at <= ?');
+      filterParams.push(filters.createdAtTo + ' 23:59:59');
+    }
+
+    // Lead status filter - we need to join with leads and filter
+    let leadStatusJoin = '';
+    let leadStatusWhere = '';
+    if (filters?.leadStatus) {
+      const status = filters.leadStatus;
+      if (status === 'active') {
+        leadStatusJoin = `LEFT JOIN leads ls ON ls.client_id = c.id ${isAdmin ? '' : 'AND ls.assigned_agent_id = ?'}`;
+        leadStatusWhere = `AND ls.workflow_status IN ('new', 'processing')`;
+        if (!isAdmin) filterParams.push(user.id);
+      } else if (status === 'sold') {
+        leadStatusJoin = `LEFT JOIN leads ls ON ls.client_id = c.id ${isAdmin ? '' : 'AND ls.assigned_agent_id = ?'}`;
+        leadStatusWhere = `AND ls.workflow_status = 'sold'`;
+        if (!isAdmin) filterParams.push(user.id);
+      } else if (status === 'closed') {
+        leadStatusJoin = `LEFT JOIN leads ls ON ls.client_id = c.id ${isAdmin ? '' : 'AND ls.assigned_agent_id = ?'}`;
+        leadStatusWhere = `AND ls.workflow_status = 'closed'`;
+        if (!isAdmin) filterParams.push(user.id);
+      }
+    }
+
+    // Lead count bucket filter - we'll apply this in HAVING clause
+    let havingClause = '';
+    if (filters?.leadCountBucket) {
+      const bucket = filters.leadCountBucket;
+      if (bucket === '0') {
+        havingClause = 'HAVING leadCount = 0';
+      } else if (bucket === '1-5') {
+        havingClause = 'HAVING leadCount BETWEEN 1 AND 5';
+      } else if (bucket === '6-20') {
+        havingClause = 'HAVING leadCount BETWEEN 6 AND 20';
+      } else if (bucket === '21+') {
+        havingClause = 'HAVING leadCount >= 21';
+      }
+    }
+
+    const whereClause = `WHERE 1 = 1 ${scopeSql} ${searchSql} ${leadStatusWhere} ${filterConditions.join(' ')}`;
+
     const countRows = (await this.dataSource.query(
-      `SELECT COUNT(*) AS total
+      `SELECT COUNT(DISTINCT c.id) AS total
        FROM clients c
-       WHERE 1 = 1
-       ${scopeSql}
-       ${searchSql}`,
+       ${leadStatusJoin}
+       ${whereClause}`,
       filterParams,
     )) as Array<{ total: number | string }>;
 
@@ -98,24 +172,29 @@ export class ClientsService {
     const clients = (await this.dataSource.query(
       `SELECT
          c.id,
+         c.customer_id AS customerId,
          c.full_name AS fullName,
          c.email,
          c.phone,
          c.created_at AS createdAt,
-         COUNT(DISTINCT l.id) AS leadCount
+         COUNT(DISTINCT l.id) AS leadCount,
+         SUM(CASE WHEN l.workflow_status IN ('new', 'processing') THEN 1 ELSE 0 END) AS activeLeads,
+         SUM(CASE WHEN l.workflow_status = 'sold' THEN 1 ELSE 0 END) AS soldLeads,
+         SUM(CASE WHEN l.workflow_status = 'closed' THEN 1 ELSE 0 END) AS closedLeads
        FROM clients c
        LEFT JOIN leads l
          ON l.client_id = c.id
          ${isAdmin ? '' : 'AND l.assigned_agent_id = ?'}
-       WHERE 1 = 1
-       ${scopeSql}
-       ${searchSql}
+       ${leadStatusJoin}
+       ${whereClause}
        GROUP BY
          c.id,
+         c.customer_id,
          c.full_name,
          c.email,
          c.phone,
          c.created_at
+       ${havingClause}
        ORDER BY c.created_at DESC, c.id DESC
        LIMIT ? OFFSET ?`,
       [
@@ -131,10 +210,12 @@ export class ClientsService {
 
   async getById(user: AuthenticatedUser, id: number) {
     const isAdmin = user.role === 'admin';
+    const canViewHistory = isAdmin || user.isManager === true;
 
     const clientRows = (await this.dataSource.query(
       `SELECT
          c.id,
+         c.customer_id AS customerId,
          c.full_name AS fullName,
          c.email,
          c.phone,
@@ -169,7 +250,7 @@ export class ClientsService {
          l.cabin_class AS cabinClass,
          l.departure_date AS departureDate,
          l.return_date AS returnDate,
-         l.status,
+         l.workflow_status,
          l.source,
          l.contactability,
          l.created_at AS createdAt,
@@ -182,11 +263,59 @@ export class ClientsService {
       isAdmin ? [id] : [id, user.id],
     )) as unknown[];
 
+    // Calculate lead counts by status
+    const activeLeads = leads.filter((l: any) => ['new', 'processing'].includes(l.workflow_status)).length;
+    const soldLeads = leads.filter((l: any) => l.workflow_status === 'sold').length;
+    const closedLeads = leads.filter((l: any) => l.workflow_status === 'closed').length;
+
+    // Fetch contact history for admin/manager
+    const contacts = canViewHistory
+      ? await this.dataSource.query(
+          `SELECT
+             cc.id,
+             cc.contact_type AS contactType,
+             cc.contact_value AS contactValue,
+             cc.is_active AS isActive,
+             cc.created_at AS createdAt,
+             created_user.full_name AS createdByName,
+             cc.removed_at AS removedAt,
+             removed_user.full_name AS removedByName
+           FROM client_contacts cc
+           LEFT JOIN users created_user ON created_user.id = cc.created_by
+           LEFT JOIN users removed_user ON removed_user.id = cc.removed_by
+           WHERE cc.client_id = ?
+           ORDER BY cc.contact_type, cc.is_active DESC, cc.created_at ASC, cc.id ASC`,
+          [id],
+        )
+      : [];
+
+    // Fetch name change history for admin/manager
+    const nameHistory = canViewHistory
+      ? await this.dataSource.query(
+          `SELECT
+             h.id,
+             h.previous_name AS previousName,
+             h.new_name AS newName,
+             h.changed_at AS changedAt,
+             changed_user.full_name AS changedByName
+           FROM client_name_history h
+           LEFT JOIN users changed_user ON changed_user.id = h.changed_by
+           WHERE h.client_id = ?
+           ORDER BY h.changed_at DESC, h.id DESC`,
+          [id],
+        )
+      : [];
+
     return {
       data: {
         ...client,
         leads,
         leadCount: leads.length,
+        activeLeads,
+        soldLeads,
+        closedLeads,
+        contacts,
+        nameHistory,
       },
     };
   }
@@ -211,12 +340,12 @@ export class ClientsService {
     }
 
     const clientRows = (await this.dataSource.query(
-      `SELECT id, full_name AS fullName
+      `SELECT id, customer_id AS customerId, full_name AS fullName
        FROM clients
        WHERE id = ?
        LIMIT 1`,
       [clientId],
-    )) as Array<{ id: number | string; fullName: string }>;
+    )) as Array<{ id: number | string; customerId: string; fullName: string }>;
 
     const client = clientRows[0];
 
@@ -262,7 +391,117 @@ export class ClientsService {
     return {
       data: {
         clientId: Number(client.id),
+        customerId: client.customerId,
         fullName: client.fullName,
+        contacts,
+        nameHistory,
+      },
+    };
+  }
+
+  /** Get client by customer_id (e.g., C-1001) for profile page routing */
+  async getByCustomerId(user: AuthenticatedUser, customerId: string) {
+    const isAdmin = user.role === 'admin';
+    const canViewHistory = isAdmin || user.isManager === true;
+
+    const clientRows = (await this.dataSource.query(
+      `SELECT
+         c.id,
+         c.customer_id AS customerId,
+         c.full_name AS fullName,
+         c.email,
+         c.phone,
+         c.created_at AS createdAt
+       FROM clients c
+       WHERE c.customer_id = ?
+       ${isAdmin ? '' : `AND EXISTS (
+           SELECT 1
+           FROM leads permitted_lead
+           WHERE permitted_lead.client_id = c.id
+             AND permitted_lead.assigned_agent_id = ?
+         )`}
+       LIMIT 1`,
+      isAdmin ? [customerId] : [customerId, user.id],
+    )) as ClientRow[];
+
+    const client = clientRows[0];
+
+    if (!client) {
+      throw new NotFoundException('Customer not found.');
+    }
+
+    const leads = (await this.dataSource.query(
+      `SELECT
+         l.id,
+         l.origin_code AS originCode,
+         l.destination_code AS destinationCode,
+         l.cabin_class AS cabinClass,
+         l.departure_date AS departureDate,
+         l.return_date AS returnDate,
+         l.workflow_status,
+         l.source,
+         l.contactability,
+         l.created_at AS createdAt,
+         l.assigned_at AS assignedAt,
+         l.assigned_agent_id AS assignedAgentId
+       FROM leads l
+       WHERE l.client_id = ?
+       ${isAdmin ? '' : 'AND l.assigned_agent_id = ?'}
+       ORDER BY l.created_at DESC, l.id DESC`,
+      isAdmin ? [client.id] : [client.id, user.id],
+    )) as unknown[];
+
+    // Calculate lead counts by status
+    const activeLeads = leads.filter((l: any) => ['new', 'processing'].includes(l.workflow_status)).length;
+    const soldLeads = leads.filter((l: any) => l.workflow_status === 'sold').length;
+    const closedLeads = leads.filter((l: any) => l.workflow_status === 'closed').length;
+
+    // Fetch contact history for admin/manager
+    const contacts = canViewHistory
+      ? await this.dataSource.query(
+          `SELECT
+             cc.id,
+             cc.contact_type AS contactType,
+             cc.contact_value AS contactValue,
+             cc.is_active AS isActive,
+             cc.created_at AS createdAt,
+             created_user.full_name AS createdByName,
+             cc.removed_at AS removedAt,
+             removed_user.full_name AS removedByName
+           FROM client_contacts cc
+           LEFT JOIN users created_user ON created_user.id = cc.created_by
+           LEFT JOIN users removed_user ON removed_user.id = cc.removed_by
+           WHERE cc.client_id = ?
+           ORDER BY cc.contact_type, cc.is_active DESC, cc.created_at ASC, cc.id ASC`,
+          [client.id],
+        )
+      : [];
+
+    // Fetch name change history for admin/manager
+    const nameHistory = canViewHistory
+      ? await this.dataSource.query(
+          `SELECT
+             h.id,
+             h.previous_name AS previousName,
+             h.new_name AS newName,
+             h.changed_at AS changedAt,
+             changed_user.full_name AS changedByName
+           FROM client_name_history h
+           LEFT JOIN users changed_user ON changed_user.id = h.changed_by
+           WHERE h.client_id = ?
+           ORDER BY h.changed_at DESC, h.id DESC`,
+          [client.id],
+        )
+      : [];
+
+    return {
+      data: {
+        ...client,
+        leads,
+        leadCount: leads.length,
+        activeLeads,
+        soldLeads,
+        closedLeads,
         contacts,
         nameHistory,
       },
@@ -637,5 +876,217 @@ export class ClientsService {
     )) as { insertId: number | string };
 
     return Number(insert.insertId);
+  }
+
+  /**
+   * Admin-only: Create a new customer.
+   */
+  async create(user: AuthenticatedUser, input: CreateClientInput) {
+    const fullName = input.fullName.trim();
+
+    if (!fullName) {
+      throw new BadRequestException('Customer name cannot be empty.');
+    }
+
+    const email = input.email?.trim();
+    const phone = input.phone?.trim();
+
+    if (!email && !phone) {
+      throw new BadRequestException('At least email or phone is required.');
+    }
+
+    if (email) {
+      const emailNorm = normalizeEmail(email);
+      if (!emailNorm) {
+        throw new BadRequestException('Invalid email format.');
+      }
+    }
+
+    if (phone) {
+      const phoneNorm = normalizePhone(phone);
+      if (!phoneNorm) {
+        throw new BadRequestException('Invalid phone format.');
+      }
+    }
+
+    const notes =
+      input.notes === undefined || input.notes === null
+        ? null
+        : typeof input.notes === 'string'
+          ? input.notes.trim() || null
+          : null;
+
+    if (notes !== null && notes.length > 5000) {
+      throw new BadRequestException('Notes cannot exceed 5000 characters.');
+    }
+
+    const insert = (await this.dataSource.query(
+      `INSERT INTO clients (full_name, email, phone, phone_normalized)
+       VALUES (?, ?, ?, ?)`,
+      [
+        fullName,
+        email || null,
+        phone || null,
+        phone ? normalizePhone(phone) : null,
+      ],
+    )) as { insertId: number | string };
+
+    const clientId = Number(insert.insertId);
+
+    // If notes provided, we could store them in a separate table or extend clients table
+    // For now, just return the created client
+    const clientRows = (await this.dataSource.query(
+      `SELECT id, full_name AS fullName, email, phone, created_at AS createdAt
+       FROM clients WHERE id = ? LIMIT 1`,
+      [clientId],
+    )) as Array<{ id: number; fullName: string; email: string | null; phone: string | null; createdAt: string }>;
+
+    return { data: { ...clientRows[0], leadCount: 0 } };
+  }
+
+  /**
+   * Admin-only: Update a customer.
+   */
+  async update(user: AuthenticatedUser, id: number, input: UpdateClientInput) {
+    const isAdmin = user.role === 'admin';
+
+    const fullName =
+      input.fullName === undefined ? undefined : input.fullName.trim();
+    const email = input.email === undefined ? undefined : input.email?.trim() || null;
+    const phone = input.phone === undefined ? undefined : input.phone?.trim() || null;
+
+    if (fullName !== undefined && !fullName) {
+      throw new BadRequestException('Customer name cannot be empty.');
+    }
+
+    if (email !== undefined && email !== null) {
+      const emailNorm = normalizeEmail(email);
+      if (!emailNorm) {
+        throw new BadRequestException('Invalid email format.');
+      }
+    }
+
+    if (phone !== undefined && phone !== null) {
+      const phoneNorm = normalizePhone(phone);
+      if (!phoneNorm) {
+        throw new BadRequestException('Invalid phone format.');
+      }
+    }
+
+    const notes =
+      input.notes === undefined || input.notes === null
+        ? undefined
+        : typeof input.notes === 'string'
+          ? input.notes.trim() || null
+          : undefined;
+
+    if (notes !== undefined && notes !== null && notes.length > 5000) {
+      throw new BadRequestException('Notes cannot exceed 5000 characters.');
+    }
+
+    // Check if client exists and user has access
+    const clientRows = (await this.dataSource.query(
+      `SELECT full_name AS fullName
+       FROM clients
+       WHERE id = ?
+       ${isAdmin ? '' : `AND EXISTS (
+          SELECT 1 FROM leads l WHERE l.client_id = clients.id AND l.assigned_agent_id = ?
+        )`}
+       LIMIT 1`,
+      isAdmin ? [id] : [id, user.id],
+    )) as Array<{ fullName: string }>;
+
+    const client = clientRows[0];
+
+    if (!client) {
+      throw new NotFoundException('Client not found.');
+    }
+
+    // Track name change for history
+    if (fullName !== undefined && fullName !== client.fullName) {
+      await this.dataSource.query(
+        `INSERT INTO client_name_history
+          (client_id, previous_name, new_name, changed_by, changed_at)
+         VALUES (?, ?, ?, ?, NOW())`,
+        [id, client.fullName, fullName, user.id],
+      );
+    }
+
+    // Build update query dynamically
+    const updates: string[] = [];
+    const params: (string | number | null)[] = [];
+
+    if (fullName !== undefined) {
+      updates.push('full_name = ?');
+      params.push(fullName);
+    }
+    if (email !== undefined) {
+      updates.push('email = ?');
+      params.push(email);
+    }
+    if (phone !== undefined) {
+      updates.push('phone = ?');
+      params.push(phone);
+      params.push(phone ? normalizePhone(phone) : null);
+      updates.push('phone_normalized = ?');
+    }
+
+    if (updates.length > 0) {
+      params.push(id);
+      await this.dataSource.query(
+        `UPDATE clients SET ${updates.join(', ')} WHERE id = ?`,
+        params,
+      );
+    }
+
+    // Return updated client
+    const updatedRows = (await this.dataSource.query(
+      `SELECT id, full_name AS fullName, email, phone, created_at AS createdAt
+       FROM clients WHERE id = ? LIMIT 1`,
+      [id],
+    )) as Array<{ id: number; fullName: string; email: string | null; phone: string | null; createdAt: string }>;
+
+    const leads = (await this.dataSource.query(
+      `SELECT COUNT(*) AS count FROM leads WHERE client_id = ?`,
+      [id],
+    )) as Array<{ count: number | string }>;
+
+    return { data: { ...updatedRows[0], leadCount: Number(leads[0]?.count ?? 0) } };
+  }
+
+  /**
+   * Admin-only: Delete a customer.
+   */
+  async remove(user: AuthenticatedUser, id: number) {
+    const isAdmin = user.role === 'admin';
+
+    const clientRows = (await this.dataSource.query(
+      `SELECT id FROM clients
+       WHERE id = ?
+       ${isAdmin ? '' : `AND EXISTS (
+          SELECT 1 FROM leads l WHERE l.client_id = clients.id AND l.assigned_agent_id = ?
+        )`}
+       LIMIT 1`,
+      isAdmin ? [id] : [id, user.id],
+    )) as Array<{ id: number }>;
+
+    if (!clientRows.length) {
+      throw new NotFoundException('Client not found.');
+    }
+
+    // Check if client has leads
+    const leadCount = (await this.dataSource.query(
+      `SELECT COUNT(*) AS count FROM leads WHERE client_id = ?`,
+      [id],
+    )) as Array<{ count: number | string }>;
+
+    if (Number(leadCount[0]?.count ?? 0) > 0) {
+      throw new BadRequestException(
+        'Cannot delete customer with existing leads. Remove or reassign leads first.'
+      );
+    }
+
+    // Soft delete - could also hard delete. For now, hard delete.
+    await this.dataSource.query(`DELETE FROM clients WHERE id = ?`, [id]);
   }
 }

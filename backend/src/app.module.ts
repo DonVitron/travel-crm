@@ -10,6 +10,7 @@ import { ClientsModule } from './clients/clients.module.js';
 import { LeadsModule } from './leads/leads.module.js';
 import { UsersModule } from './users/users.module.js';
 import { AirlinesModule } from './airlines/airlines.module.js';
+import { SettingsModule } from './settings/settings.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -38,6 +39,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     ClientsModule,
     UsersModule,
     AirlinesModule,
+    SettingsModule,
     ObserveModule.forRoot({
       serviceId: 'backend',
     }),
