@@ -1,0 +1,74 @@
+<svg width="1200" height="630" viewBox="0 0 1200 630" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bgGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#0B1220;stop-opacity:1" />
+      <stop offset="50%" style="stop-color:#141A2E;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#0B1220;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient id="primaryGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#2563EB;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#06B6D4;stop-opacity:1" />
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="8" result="coloredBlur"/>
+      <feMerge>
+        <feMergeNode in="coloredBlur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1200" height="630" fill="url(#bgGradient)"/>
+
+  <!-- Subtle pattern overlay -->
+  <g opacity="0.03">
+    <rect width="1200" height="630" fill="url(#pattern)"/>
+  </g>
+  <defs>
+    <pattern id="pattern" x="0" y="0" width="60" height="60" patternUnits="userSpaceOnUse">
+      <circle cx="30" cy="30" r="1" fill="white"/>
+    </pattern>
+  </defs>
+
+  <!-- Accent lines -->
+  <g fill="none" stroke="url(#primaryGradient)" stroke-width="2" opacity="0.3">
+    <path d="M100 530 Q300 400 500 530" />
+    <path d="M700 530 Q900 400 1100 530" />
+  </g>
+
+  <!-- Plane icon background circle -->
+  <circle cx="600" cy="200" r="70" fill="url(#primaryGradient)" opacity="0.15" filter="url(#glow)"/>
+
+  <!-- Plane icon -->
+  <g transform="translate(600, 200)" fill="url(#primaryGradient)">
+    <path d="M-30 0 L-10 -5 L-10 -15 L30 -15 L30 15 L-10 15 L-10 5 Z" transform="scale(0.8)"/>
+    <path d="M-20 0 L-5 0 L-5 -8 L15 -8 L15 8 L-5 8 L-5 0 Z" transform="scale(0.5) translate(25, 0)"/>
+  </g>
+
+  <!-- Main title -->
+  <text x="600" y="330" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="48" font-weight="700" fill="white" letter-spacing="-0.02em">
+    Business Sky
+  </text>
+
+  <!-- Subtitle -->
+  <text x="600" y="390" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="22" font-weight="400" fill="#94A3B8" letter-spacing="0.01em">
+    Flight Requests Made Simple
+  </text>
+
+  <!-- Tagline -->
+  <text x="600" y="440" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="500" fill="url(#primaryGradient)">
+    Certified Agents • 500+ Airlines • 2hr Response
+  </text>
+
+  <!-- CTA button visual -->
+  <rect x="500" y="475" width="200" height="48" rx="12" fill="url(#primaryGradient)" filter="url(#glow)"/>
+  <text x="600" y="505" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="600" fill="white">
+    Get Your Quote
+  </text>
+
+  <!-- Bottom brand -->
+  <text x="600" y="575" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="400" fill="#475569">
+    business-sky.com
+  </text>
+</svg>

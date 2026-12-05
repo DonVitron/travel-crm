@@ -1,0 +1,371 @@
+TRAVEL CRM — QUESTIONS AND ANSWERS (Q1–Q118)
+================================================
+
+This document records the user's selected answers and confirmed decisions.
+Question 119 is intentionally excluded because it has not been answered.
+
+LEAD CREATION AND WORKSPACE (Q1–Q31)
+------------------------------------
+
+Q1. How should customer details be handled when creating a Lead?
+A1. Enter customer details directly during Lead creation. The CRM automatically creates a Customer record and associates it with the Lead.
+
+Q2. Which itinerary types should be supported?
+A2. All three: One-way, Round-trip, and Multi-city.
+
+Q3. When should passenger information be collected?
+A3. Collect passenger counts during Lead creation; collect individual passenger details later inside the Lead workspace.
+
+Q4. Which cabin classes should be supported?
+A4. Economy, Premium Economy, Business, and First.
+
+Q5. How should a manually created Lead be assigned?
+A5. Automatically assign it to the user who created it.
+
+Q6. What should the Lead workspace layout look like?
+A6. Two columns: customer details, travel requirements, passenger information, and notes on the left; Flight workspace on the right.
+
+Q7. When should duplicate customer detection and merging be implemented?
+A7. Postpone duplicate detection and merging until after Flight Options are completed. For now, create Customers straightforwardly.
+
+Q8. Should Leads have notes?
+A8. Yes. Notes are optional free text.
+
+Q9. Which fields should the Create Lead form contain?
+A9. Required customer full name, phone, email, itinerary type, origin, destination, departure date, passenger counts, and cabin class. Return date is required for round trips. Notes are optional. Multi-city repeats origin, destination, and date for each segment.
+
+Q10. How should airports be selected?
+A10. Use a searchable airport selector displaying airport name, city, and IATA code. The user has a downloaded JSON file containing IATA codes.
+
+Q11. What should the passenger-count defaults be?
+A11. Adults 1, Children 0, Infants 0.
+
+Q12. How many Multi-city segments should be allowed?
+A12. Unlimited segments, subject to sensible validation.
+
+Q13. How should Lead IDs be generated?
+A13. Sequential numeric IDs, for example 1001, 1002, 1003.
+
+Q14. How should a Lead be opened?
+A14. Clicking the Lead ID opens a dedicated full page, for example /leads/1001.
+
+Q15. Who can edit active Leads?
+A15. Agents can edit their own assigned Leads. Admins and Managers can edit any active Lead.
+
+Q16. Can Leads be deleted or moved to Trash?
+A16. No. Leads cannot be deleted. There is no Trash section; Leads can be closed.
+
+Q17. Which Leads can each role see?
+A17. Agents see only their assigned Leads. Admins and Managers see all Leads.
+
+Q18. How should the Lead Pool work?
+A18. Lead Pool is a separate main sidebar item visible only to Admins and Managers. Future public website requests will enter the pool; website integration is deferred.
+
+Q19. Is a reason required to close a Lead?
+A19. Yes. A predefined closing reason is mandatory.
+
+Q20. Should closing allow an additional explanation?
+A20. Yes. Provide predefined reasons plus an optional free-text explanation.
+
+Q21. Which Lead statuses should exist?
+A21. Exactly four: New, Processing, Sold, and Closed.
+
+Q22. Which columns should the main Leads table contain?
+A22. Lead ID, Customer Name, Phone, Email, Itinerary, Departure Date, Return Date, Passengers, Cabin Class, Status, Assigned Agent, and Created Date.
+
+Q23. What search and filters should the main Leads list have?
+A23. Search by Lead ID, customer name, phone, and email; filter by departure date and, for Admins/Managers, assigned Agent. Active Leads has no status filter because statuses have separate views.
+
+Q24. How should the main Leads list be sorted?
+A24. Fixed sorting; the later clarification specifies Active Leads newest first by Lead creation date.
+
+Q25. How many Leads should appear per page?
+A25. 50 Leads per page, with pagination.
+
+Q26. How should Lead editing work?
+A26. Lead information is read-only by default. An Edit Lead button enables editing, with Save Changes and Cancel.
+
+Q27. What should happen after creating a Lead?
+A27. Automatically open the new Lead's detail page.
+
+Q28. Should the Lead workspace have a custom Back button?
+A28. No. Use browser navigation only.
+
+Q29. How should the Create Lead form be arranged?
+A29. One page with separate sections: Customer Details, Itinerary Details, Passenger Details, Cabin Class, and Notes, with one Create Lead button.
+
+Q30. Should the form warn about unsaved changes when leaving?
+A30. No.
+
+Q31. How should information be divided in the Lead workspace's left column?
+A31. Separate sections: Customer Information, Travel Requirements, Passenger Information, and Notes.
+
+LEAD ASSIGNMENT, LISTS, AND WORKFLOW (Q32–Q60)
+------------------------------------------------
+
+Q32. Who can create Leads manually?
+A32. Agents, Admins, and Managers.
+
+Q33. Should Agents see Lead Pool in the sidebar?
+A33. No. Agents do not see Lead Pool; they use the Take Lead button.
+
+Q34. How many Leads can an Agent take per click?
+A34. One Lead per click.
+
+Q35. Which unassigned Lead should Take Lead select?
+A35. The oldest available Lead first (FIFO).
+
+Q36. What happens after an Agent successfully takes a Lead?
+A36. Show a notification with the Lead ID and an Open Lead action. Keep the Agent on the current page unless they click Open Lead.
+
+Q37. What should happen when no unassigned Leads are available?
+A37. Disable Take Lead and show no notification.
+
+Q38. Who can manually assign unassigned Leads?
+A38. Admins and Managers can manually assign any unassigned Lead to any Agent.
+
+Q39. Who can reassign an already assigned Lead?
+A39. Admins and Managers.
+
+Q40. What should assignment history record?
+A40. Previous Agent, new Agent, date/time, responsible user, and assignment type (initial assignment, Take Lead, or manual reassignment).
+
+Q41. Who can see assignment history?
+A41. Admins and Managers only.
+
+Q42. What should the Lead activity timeline record?
+A42. A complete timeline including creation, customer updates, itinerary changes, passenger changes, cabin-class changes, status changes, quote creation, and closure/reason.
+
+Q43. Who can see the general Lead activity timeline?
+A43. Admins and Managers only.
+
+Q44. How should Lead statuses be presented in the Leads section?
+A44. Active Leads combines New and Processing. Sold Leads and Closed Leads have separate views.
+
+Q45. How should the Leads sidebar be organized?
+A45. Leads has submenu items: Active Leads, Sold Leads, and Closed Leads.
+
+Q46. Where should Lead Pool appear?
+A46. As a separate main sidebar item, visible only to Admins and Managers.
+
+Q47. Should Active Leads have a New/Processing status filter?
+A47. No. Active Leads shows both statuses together without a status filter.
+
+Q48. Who can see Sold Leads?
+A48. Everyone can access the Sold Leads view, but Agents see only their own Sold Leads; Admins and Managers see all.
+
+Q49. Who can see Closed Leads?
+A49. Everyone can access the Closed Leads view, but Agents see only their own Closed Leads; Admins and Managers see all.
+
+Q50. How should Admins and Managers manually assign Leads?
+A50. They can choose any unassigned Lead and any Agent; FIFO applies to Agent Take Lead, not manual assignment.
+
+Q51. Which columns should Lead Pool contain?
+A51. Lead ID, Customer Name, Phone, Email, Itinerary, Departure Date, Return Date, Passengers, Cabin Class, Created Date, and Assign Agent action.
+
+Q52. How many Lead Pool records should appear per page?
+A52. 50, with pagination.
+
+Q53. What search and filters should Lead Pool have?
+A53. Search by Lead ID, customer name, phone, and email; filter by departure date and itinerary type.
+
+Q54. How should Lead Pool be sorted?
+A54. FIFO, oldest unassigned Lead first.
+
+Q55. Should Lead Pool update without a page reload?
+A55. Yes. Update when new Leads enter the pool or Leads are assigned, and update Take Lead availability.
+
+Q56. Where should the Agent's Take Lead button appear?
+A56. In the top header on every CRM page for Agents.
+
+Q57. Should Create Lead appear on the Dashboard?
+A57. No. Create Lead is available only in the Leads section.
+
+Q58. Where should the Create Lead button appear?
+A58. At the top-right of the Active Leads page.
+
+Q59. Should all Lead statuses use the same workspace layout?
+A59. Yes. New, Processing, Sold, and Closed Leads use the same two-column layout.
+
+Q60. What are the Admin, Manager, and Agent hierarchy and Sold/Closed editing rules?
+A60. Admin is the Administrator/CEO and has more authority than Manager. Manager is the Supervisor. On Sold and Closed Leads, only Admin can edit; Managers and Agents cannot. Admin can edit customer and itinerary information at this stage; later clarification expands Admin editing to all Lead information.
+
+CLOSING, REOPENING, SORTING, VALIDATION, AND CUSTOMER DATA (Q61–Q85)
+---------------------------------------------------------------------
+
+Q61. Who can reopen a Closed Lead?
+A61. Admin only.
+
+Q62. What status should a reopened Lead receive?
+A62. Always Processing. Reopening does not restart the original assignment timer and is recorded in the activity timeline.
+
+Q63. Can Admin edit Sold Lead information?
+A63. Yes. Admin can edit all Lead information, including customer details, itinerary/segments, passenger counts, cabin class, and notes.
+
+Q64. Can Admin edit Closed Lead information?
+A64. Yes. Admin can edit all Lead information.
+
+Q65. Who can close Leads?
+A65. Assigned Agents can close their own Leads. Admins and Managers can close any Lead. A predefined reason is required, with optional explanation.
+
+Q66. Is an explanation required when Admin reopens a Lead?
+A66. No. Record who reopened it, when, and the previous and new statuses.
+
+Q67. How should Active Leads be sorted?
+A67. Newest first by Lead creation date. Sorting is fixed.
+
+Q68. How should Sold and Closed Leads be sorted?
+A68. Newest status changes first: Sold by the date it became Sold, Closed by the date it became Closed.
+
+Q69. Should Active Leads have an Itinerary Type filter?
+A69. No. Keep only the previously agreed Active Leads filters.
+
+Q70. Which Lead creation validations should be enforced?
+A70. Enforce all four: return date after departure date; Multi-city segment dates chronological; origin and destination different; all required fields completed. Enforce on frontend and backend.
+
+Q71. Can Agents edit itinerary details on their own active Leads?
+A71. Yes. Agents can edit all permitted itinerary details on their own New and Processing Leads, and changes must leave records.
+
+Q72. Can Admin correct or delete audit records?
+A72. Yes. Admin can correct or delete audit records when necessary. Managers and Agents cannot.
+
+Q73. Should a separate log record Admin corrections/deletions of audit records?
+A73. No. No separate administrative log is required.
+
+Q74. How should Lead notes be stored?
+A74. Keep all previous notes and append each new note as a separate entry with author and timestamp.
+
+Q75. Who can edit or delete existing notes?
+A75. Only Admin. Agents and Managers can add notes but cannot edit or delete existing notes.
+
+Q76. What happens when customer phone/email changes through a Lead?
+A76. Add additional contact fields rather than overwriting old values. Update both the Lead and central Customer record. Customer merging is postponed until after Flight Options.
+
+Q77. When should duplicate detection and Customer merging be implemented?
+A77. Implement multiple phone numbers and emails now, but postpone duplicate detection and merging until after Flight Options.
+
+Q78. Should one phone and email be marked Primary?
+A78. No. All phone numbers and email addresses have equal status.
+
+Q79. How should multiple phone numbers and emails appear in the Lead workspace?
+A79. Display all phone numbers and emails directly in Customer Information.
+
+Q80. Who can remove contact details?
+A80. Admins, Managers, and the Agent assigned to the Lead. Removal must remain in historical records.
+
+Q81. Can removed contact details be restored?
+A81. No. Removed contact details remain historical records and cannot be restored.
+
+Q82. Who can see removed contact details?
+A82. Only Admins and Managers.
+
+Q83. Who can change a Customer's full name?
+A83. Admins, Managers, and the Agent assigned to the Lead.
+
+Q84. Who can see previous Customer names?
+A84. Admins and Managers. Agents see only the current name.
+
+Q85. Should Customer information be shared across multiple Leads?
+A85. Yes. Customer information is centralized. Changes made through one Lead update the Customer record and appear in all associated Leads.
+
+CUSTOMERS SECTION AND CUSTOMER PROFILES (Q86–Q118)
+---------------------------------------------------
+
+Q86. Can Admins or Managers create Customers directly from Customers?
+A86. No. Customers must first be created through Lead creation.
+
+Q87. Should Customers remain if all their Leads are Closed or Sold?
+A87. Yes. Keep all Customer records for historical reference.
+
+Q88. Who can access the Customers section?
+A88. Only Admins can access Customers. Managers and Agents cannot.
+
+Q89. Which fields should Admin be able to search in Customers?
+A89. Customer name, phone number, email address, and Customer ID.
+
+Q90. How many Customers should appear per page?
+A90. 50 Customers per page.
+
+Q91. Which columns should the Customers table contain?
+A91. Customer ID, Customer Name, Phone Numbers, Email Addresses, Total Leads, Active Leads, Sold Leads, Closed Leads, Created Date, and Last Updated.
+
+Q92. How should Customer IDs be generated?
+A92. Sequential IDs with the prefix C-, for example C-1001, C-1002, C-1003.
+
+Q93. What should open when Admin clicks a Customer ID or name?
+A93. A dedicated full Customer profile page showing contact information, contact history, and all associated Leads.
+
+Q94. Can Admin edit Customer information directly from the Customer profile?
+A94. Yes. Admin can edit customer details directly from the profile.
+
+Q95. Can Admin manage contact details directly from the Customer profile?
+A95. Yes. Admin can add, remove, and manage phone numbers and email addresses directly from the profile.
+
+Q96. Should the Customer profile have its own activity history?
+A96. Yes. Maintain a separate Customer activity history for name changes, contact additions/removals, other Customer changes, responsible user, and timestamp.
+
+Q97. Who can see Customer activity history?
+A97. Admin only.
+
+Q98. Can Admin permanently delete a Customer?
+A98. Yes, but only if the Customer has no associated Leads. Customers with associated Leads cannot be deleted.
+
+Q99. How should the Customers table be sorted?
+A99. Newest first by Customer creation date.
+
+Q100. What should happen when Admin clicks an associated Lead in a Customer profile?
+A100. Open that Lead's dedicated workspace directly.
+
+Q101. How many columns should the associated Leads table show?
+A101. All 12 columns, matching the main Leads table.
+
+Q102. Should the associated Leads table have status filters?
+A102. Yes. Provide Active, Sold, and Closed filters.
+
+Q103. How many associated Leads should appear per page?
+A103. 50 Leads per page.
+
+Q104. Should the associated Leads table have additional search?
+A104. No. Use only the status filters.
+
+Q105. Should the Customer profile's contact history section show removed phone numbers and emails?
+A105. No. Show only current contact details in the Contact Details section. Historical changes remain in the separate Customer activity history.
+
+Q106. How should the Customer profile be organized?
+A106. Four separate sections: Customer Information, Contact Details, Associated Leads, and Customer Activity History.
+
+Q107. How should Customer profile editing work?
+A107. Read-only by default. Use Edit Customer, Save Changes, and Cancel.
+
+Q108. Should the Customer profile have a Back to Customers button?
+A108. No. Use browser navigation only.
+
+Q109. How should Customer profile URLs be structured?
+A109. Use the Customer ID in the URL, for example /customers/C-1001.
+
+Q110. Should Admin be able to open a Customer profile URL directly?
+A110. Yes. The URL works whenever Admin is authenticated, including after logging out and logging back in.
+
+Q111. Should Customers appear in the sidebar for everyone?
+A111. No. The Customers sidebar item appears only for Admin and is hidden from Managers and Agents.
+
+Q112. What should open when Admin selects Customers?
+A112. Always open the main Customer list.
+
+Q113. Which filters should the Customers list include?
+A113. Customer creation date, number of associated Leads, and Lead status.
+
+Q114. How should the Customer creation-date filter work?
+A114. Custom date range with any From and To dates.
+
+Q115. How should the number-of-associated-Leads filter work?
+A115. Predefined groups: 1 Lead, 2–5 Leads, 6–10 Leads, and 10+ Leads.
+
+Q116. How should the Customer Lead status filter work?
+A116. Show a Customer if they have at least one associated Lead matching the selected status.
+
+Q117. How should multiple Customer filters combine?
+A117. AND logic. All selected filters must match.
+
+Q118. Should the Customers list have a Clear Filters button?
+A118. Yes. Clear all filters and return to the complete Customer list, sorted newest first.

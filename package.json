@@ -1,0 +1,27 @@
+{
+  "name": "travel-crm",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:backend": "npm run start:dev --workspace=apps/crm-backend",
+    "dev:frontend": "npm run dev --workspace=apps/crm-frontend",
+    "dev:web": "npm run dev --workspace=apps/web",
+    "dev": "concurrently \"npm:dev:backend\" \"npm:dev:frontend\" \"npm:dev:web\"",
+    "build": "npm run build --workspaces",
+    "build:backend": "npm run build --workspace=apps/crm-backend",
+    "build:frontend": "npm run build --workspace=apps/crm-frontend",
+    "build:web": "npm run build --workspace=apps/web",
+    "lint": "npm run lint --workspaces",
+    "test": "npm run test --workspaces",
+    "db:migrate": "npm run migration:run --workspace=apps/crm-backend",
+    "db:seed": "npm run db:seed --workspace=apps/crm-backend",
+    "db:studio": "npm run db:studio --workspace=apps/crm-backend"
+  },
+  "devDependencies": {
+    "concurrently": "^9.0.0"
+  },
+  "packageManager": "npm@10.9.0"
+}
