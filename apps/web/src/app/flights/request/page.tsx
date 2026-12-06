@@ -137,28 +137,25 @@ export default function FlightRequestPage() {
     [errors]
   );
 
-// Update segment
-const updateSegment = useCallback((
-  index: number,
-  field: keyof FormFlightSegment,
-  value: FlightLocation | string | null
-) => {
-  setFormData((prev) => {
-    const newSegments = [...prev.segments];
-    // Type assertion needed because TypeScript can't narrow based on `field` parameter
-    // Call sites ensure correct type is passed for each field
-    newSegments[index] = {
-      ...newSegments[index],
-      [field]: value,
-    } as FormFlightSegment;
-    return { ...prev, segments: newSegments };
-  });
-  setErrors((prev) => {
-    const key = `segments.${index}.${field}`;
-    const { [key]: _, ...rest } = prev;
-    return rest;
-  });
-}, []);
+  const updateSegment = useCallback((
+    index: number,
+    field: keyof FormFlightSegment,
+    value: FlightLocation | string | null
+  ) => {
+    setFormData((prev) => {
+      const newSegments = [...prev.segments];
+      newSegments[index] = {
+        ...newSegments[index],
+        [field]: value,
+      } as FormFlightSegment;
+      return { ...prev, segments: newSegments };
+    });
+    setErrors((prev) => {
+      const key = `segments.${index}.${field}`;
+      const { [key]: _, ...rest } = prev;
+      return rest;
+    });
+  }, []);
 
   const addSegment = useCallback(() => {
     if (formData.segments.length >= 6) return;
@@ -271,9 +268,8 @@ const updateSegment = useCallback((
             adults: formData.adults,
             children: formData.children,
             infants: formData.infants,
-            notes: formData.flightNotes || null,
           },
-          notes: null,
+          notes: formData.flightNotes.trim() || null,
         };
         const result = await submitFlightRequest(payload);
         if (result.success) {
@@ -742,6 +738,7 @@ const updateSegment = useCallback((
                               placeholder="Search arrival city/airport..."
                             />
                           </div>
+                          {/* Custom Styled Date Input */}
                           <div className="space-y-2">
                             <label className="block text-sm font-medium text-[var(--color-foreground)]">
                               Departure Date <span className="text-[var(--color-gold-400)]">*</span>
@@ -750,11 +747,22 @@ const updateSegment = useCallback((
                               type="date"
                               min={minDate}
                               value={segment.departureDate}
-                              onChange={(e) =>
-                                updateSegment(index, "departureDate", e.target.value)
-                              }
-                              className="input-premium w-full px-4 py-3 text-sm"
+                              onChange={(e) => updateSegment(index, "departureDate", e.target.value)}
+                              onClick={(e) => {
+                                // Force the native calendar to open on any click
+                                const target = e.currentTarget;
+                                if (typeof target.showPicker === "function") {
+                                  target.showPicker();
+                                } else {
+                                  target.focus(); // Fallback for older browsers
+                                }
+                              }}
                               required
+                              className={`w-full px-4 py-3 text-sm rounded-xl transition-all cursor-pointer ${
+                                getSegmentError(index, "departureDate")
+                                  ? "border border-[var(--color-error)] focus:border-[var(--color-error)] focus:ring-[var(--color-error)]/20"
+                                  : "border border-[var(--color-border)] focus:border-[#D4AF37] focus:ring-[#D4AF37]/20"
+                              } bg-[var(--color-dark-surface)] text-[var(--color-dark-foreground)] focus:outline-none focus:ring-2`}
                             />
                             {getSegmentError(index, "departureDate") && (
                               <p className="text-xs text-[var(--color-error)] flex items-center gap-1">
@@ -777,8 +785,7 @@ const updateSegment = useCallback((
                         Add Another Segment
                       </button>
                     )}
-
-                                      </div>
+                  </div>
                 </ScrollReveal>
 
                 {/* Flight Notes with Spotlight */}

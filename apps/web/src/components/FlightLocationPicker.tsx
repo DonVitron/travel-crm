@@ -1,5 +1,4 @@
 "use client";
-
 import { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { Search, X, MapPin, Plane } from "lucide-react";
 import { locationOptions, searchLocations, popularRoutes, type LocationOption, type FlightLocation } from "@/lib/airport-data";
@@ -43,7 +42,6 @@ export function FlightLocationPicker({
         }
       }
     }
-
     if (isOpen) {
       document.addEventListener("mousedown", handleClickOutside);
     }
@@ -109,12 +107,12 @@ export function FlightLocationPicker({
 
   return (
     <div className="relative">
-      <label className="mb-1.5 block text-sm font-medium text-[var(--foreground)]">
-        {label} {required && <span className="text-[var(--error)]" aria-hidden="true">*</span>}
+      <label className="mb-1.5 block text-sm font-medium text-[var(--color-foreground)]">
+        {label} {required && <span className="text-[#D4AF37]" aria-hidden="true">*</span>}
       </label>
 
       <div className="relative">
-        <div className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-[var(--muted)]">
+        <div className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-[var(--color-muted)]">
           <Search className="h-4 w-4" aria-hidden="true" />
         </div>
 
@@ -135,9 +133,12 @@ export function FlightLocationPicker({
           onKeyDown={handleKeyDown}
           disabled={disabled}
           className={`
-            input-premium w-full px-10 py-3 text-sm
+            w-full px-10 py-3 text-sm rounded-xl transition-all
+            bg-[var(--color-dark-surface)] text-[var(--color-dark-foreground)] placeholder-[var(--color-muted-light)]
+            border border-[var(--color-border)]
+            focus:outline-none focus:ring-2 focus:border-[#D4AF37] focus:ring-[#D4AF37]/20
             ${disabled ? "opacity-50 cursor-not-allowed" : ""}
-            ${error ? "border-[var(--error)] focus:border-[var(--error)] focus:ring-[var(--error)]/20" : ""}
+            ${error ? "border-[var(--color-error)] focus:border-[var(--color-error)] focus:ring-[var(--color-error)]/20" : ""}
           `}
           aria-label={label}
           aria-expanded={isOpen}
@@ -150,7 +151,7 @@ export function FlightLocationPicker({
           <button
             type="button"
             onClick={clearSelection}
-            className="absolute inset-y-0 right-3 flex items-center text-[var(--muted)] hover:text-[var(--foreground)] transition-colors"
+            className="absolute inset-y-0 right-3 flex items-center text-[var(--color-muted)] hover:text-[#D4AF37] transition-colors"
             aria-label="Clear selection"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -162,7 +163,10 @@ export function FlightLocationPicker({
             ref={listRef}
             id="location-options"
             role="listbox"
-            className="absolute z-[var(--z-dropdown)] mt-1.5 w-full max-h-64 overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-xl"
+            className="absolute z-[var(--z-dropdown)] mt-2 w-full max-h-64 overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-dark-surface)] shadow-2xl"
+            style={{
+              boxShadow: "0 10px 40px -10px rgba(0, 0, 0, 0.5), 0 0 20px -5px rgba(212, 175, 55, 0.15)",
+            }}
           >
             {filteredOptions.length > 0 ? (
               filteredOptions.map((option, index) => (
@@ -176,47 +180,65 @@ export function FlightLocationPicker({
                   onClick={() => selectOption(option)}
                   onMouseEnter={() => setFocusedIndex(index)}
                   className={`
-                    flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors
-                    ${index === focusedIndex ? "bg-[var(--surface-hover)]" : "hover:bg-[var(--surface-hover)]"}
+                    flex w-full items-center gap-3 px-4 py-3 text-left transition-all border-l-2
+                    ${
+                      index === focusedIndex
+                        ? "bg-[#D4AF37]/10 border-l-[#D4AF37]"
+                        : "border-l-transparent hover:bg-[var(--color-dark-surface-hover)]"
+                    }
                   `}
                 >
                   <span
-                    className={`flex h-5 w-5 items-center justify-center rounded-lg text-xs font-medium ${
+                    className={`flex h-8 w-8 items-center justify-center rounded-lg ${
                       option.type === "airport"
-                        ? "bg-[var(--primary)]/10 text-[var(--primary)]"
-                        : "bg-[var(--secondary)]/10 text-[var(--secondary)]"
+                        ? "bg-[#D4AF37]/10 text-[#D4AF37]"
+                        : "bg-[var(--color-primary-600)]/10 text-[var(--color-primary-400)]"
                     }`}
                     aria-hidden="true"
                   >
-                    {option.type === "airport" ? <Plane className="h-3 w-3" /> : <MapPin className="h-3 w-3" />}
+                    {option.type === "airport" ? <Plane className="h-4 w-4" /> : <MapPin className="h-4 w-4" />}
                   </span>
+
                   <div className="flex-1 min-w-0">
-                    <span className="block text-sm font-medium text-[var(--foreground)] truncate">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-[var(--color-dark-foreground)]">
+                        {option.code}
+                      </span>
+                      <span
+                        className={`text-xs px-2 py-0.5 rounded-full ${
+                          option.type === "airport"
+                            ? "bg-[#D4AF37]/10 text-[#D4AF37]"
+                            : "bg-[var(--color-primary-600)]/10 text-[var(--color-primary-400)]"
+                        }`}
+                      >
+                        {option.type === "airport" ? "Airport" : "City"}
+                      </span>
+                    </div>
+                    <span className="block text-xs text-[var(--color-muted)] truncate mt-0.5">
                       {option.name}
-                    </span>
-                    <span className="block text-xs text-[var(--muted)]">
-                      {option.code} · {option.type === "city" ? "City" : "Airport"}
                     </span>
                   </div>
                 </button>
               ))
             ) : (
-              <p className="px-3 py-3 text-sm text-[var(--muted)] text-center">
-                No matching cities or airports found.
-              </p>
+              <div className="px-4 py-8 text-center">
+                <Search className="h-8 w-8 text-[var(--color-muted)] mx-auto mb-2" />
+                <p className="text-sm text-[var(--color-muted)]">No matching cities or airports found.</p>
+                <p className="text-xs text-[var(--color-muted-light)] mt-1">Try a different search term</p>
+              </div>
             )}
           </div>
         )}
       </div>
 
       {value && (
-        <p className="mt-1.5 text-xs text-[var(--secondary)]" role="status" aria-live="polite">
+        <p className="mt-1.5 text-xs text-[#D4AF37]" role="status" aria-live="polite">
           Selected: <strong>{value.code}</strong> · {value.type === "city" ? "City" : "Airport"}
         </p>
       )}
 
       {error && (
-        <p className="mt-1.5 text-xs text-[var(--error)]" role="alert" aria-live="polite">
+        <p className="mt-1.5 text-xs text-[var(--color-error)]" role="alert" aria-live="polite">
           {error}
         </p>
       )}
@@ -233,10 +255,8 @@ export function PopularRoutesPicker({
   onSelect: (from: FlightLocation, to: FlightLocation) => void;
 }) {
   return (
-    <div className="space-y-2">
-      <p className="text-xs font-medium text-[var(--muted)] uppercase tracking-wide">
-        Popular routes
-      </p>
+    <div className="space-y-3">
+      <p className="text-sm font-medium text-[var(--color-foreground)]">Popular Routes</p>
       <div className="flex flex-wrap gap-2">
         {popularRoutes.map((route) => (
           <button
@@ -252,8 +272,9 @@ export function PopularRoutesPicker({
                 );
               }
             }}
-            className="px-3 py-1.5 text-xs font-medium text-[var(--primary)] bg-[var(--primary)]/10 rounded-lg hover:bg-[var(--primary)]/20 transition-colors whitespace-nowrap"
+            className="px-4 py-2 text-sm font-medium text-[var(--color-muted)] bg-[var(--color-dark-surface)] border border-[var(--color-border)] rounded-lg hover:border-[#D4AF37] hover:text-[#D4AF37] hover:bg-[#D4AF37]/5 transition-all flex items-center gap-2"
           >
+            <Plane className="h-3.5 w-3.5" />
             {route.label}
           </button>
         ))}

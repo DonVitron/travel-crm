@@ -1583,14 +1583,14 @@ export default function CrmDashboard({
       <div className="flex min-w-0 flex-1 flex-col">
 
 
-<div className="sticky top-0 z-40 flex min-h-20 items-center justify-end border-b border-[var(--border)] bg-[var(--surface)] px-6 py-4 shadow-sm">
+<div className="sticky top-0 z-40 flex min-h-20 items-center justify-end border-b border-[var(--dark-border)] bg-[var(--dark-surface)] px-6 py-4 shadow-sm">
   <div className="flex items-center gap-3">
     <button
       type="button"
       onClick={() => setTheme(theme === "light" ? "dark" : "light")}
       title={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
       aria-label="Toggle theme"
-      className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border)] text-[var(--accent)] transition hover:bg-[#D4AF37]/15"
+      className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--dark-border)] text-[var(--dark-accent)] transition hover:bg-[var(--dark-accent)]/15"
     >
       {theme === "light" ? <Moon size={20} /> : <Sun size={20} />}
     </button>
@@ -1599,7 +1599,7 @@ export default function CrmDashboard({
       type="button"
       title="Profile"
       aria-label="Profile"
-      className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border)] text-[var(--accent)] transition hover:bg-[#D4AF37]/15"
+      className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--dark-border)] text-[var(--dark-accent)] transition hover:bg-[var(--dark-accent)]/15"
     >
       <UserRound size={20} />
     </button>
@@ -1609,7 +1609,7 @@ export default function CrmDashboard({
       onClick={onLogout}
       title="Sign out"
       aria-label="Sign out"
-      className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border)] text-[var(--accent)] transition hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-400"
+      className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--dark-border)] text-[var(--dark-accent)] transition hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-400"
     >
       <LogOut size={20} />
     </button>

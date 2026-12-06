@@ -22,6 +22,13 @@ export type PoolLead = {
   children: number;
   infants: number;
   cabinClass: string | null;
+  segments: Array<{
+    segmentNumber: number;
+    originCode: string;
+    destinationCode: string;
+    departureDate: string;
+  }>;
+  itineraryString: string | null;
   assignedAgentId: null;
   assignedAgentName: null;
 };
@@ -56,14 +63,6 @@ function formatDate(dateStr: string | null): string {
     month: "short",
     year: "numeric",
   });
-}
-
-function formatPassengers(adults: number, children: number, infants: number): string {
-  const parts: string[] = [];
-  if (adults > 0) parts.push(`${adults} Adult${adults > 1 ? "s" : ""}`);
-  if (children > 0) parts.push(`${children} Child${children > 1 ? "ren" : ""}`);
-  if (infants > 0) parts.push(`${infants} Infant${infants > 1 ? "s" : ""}`);
-  return parts.length > 0 ? parts.join(", ") : "—";
 }
 
 function formatCabinClass(cabin: string | null): string {
@@ -303,19 +302,16 @@ export default function LeadPool({ accessToken, currentUser, onClaimed }: LeadPo
                 <th className="px-4 py-3">Phone</th>
                 <th className="px-4 py-3">Email</th>
                 <th className="px-4 py-3">Itinerary</th>
-                <th className="px-4 py-3">Departure</th>
-                <th className="px-4 py-3">Return</th>
-                <th className="px-4 py-3">Passengers</th>
                 <th className="px-4 py-3">Cabin</th>
                 <th className="px-4 py-3">Created</th>
-                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Source</th>
                 <th className="px-4 py-3">Action</th>
               </tr>
             </thead>
             <tbody>
               {filteredLeads.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="px-4 py-8 text-center text-[var(--secondary)]">
+                  <td colSpan={9} className="px-4 py-8 text-center text-[var(--secondary)]">
                     {search || dateFilter || itineraryFilter
                       ? "No leads match your filters."
                       : "No unassigned leads in the pool."}
@@ -324,25 +320,29 @@ export default function LeadPool({ accessToken, currentUser, onClaimed }: LeadPo
               ) : (
                 filteredLeads.map((lead) => (
                   <tr key={lead.id} className="border-b border-[var(--border)] last:border-0 hover:bg-[var(--surface-hover)]">
-                    <td className="px-4 py-3 font-mono text-[var(--foreground)]">#{lead.id}</td>
+                    <td className="px-4 py-3 font-mono text-[var(--foreground)]">
+                      <a
+                        href={`/leads/${lead.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[var(--accent)] hover:underline"
+                      >
+                        #{lead.id}
+                      </a>
+                    </td>
                     <td className="px-4 py-3 text-[var(--foreground)]">{lead.customerName}</td>
                     <td className="px-4 py-3 text-[var(--secondary)]">{lead.customerPhone ?? "—"}</td>
                     <td className="px-4 py-3 text-[var(--secondary)]">{lead.customerEmail ?? "—"}</td>
-                    <td className="px-4 py-3">
-                      {lead.itineraryType && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)]/10 px-2 py-0.5 text-xs font-medium text-[var(--accent)]">
-                          {lead.itineraryType.replace("_", " ")}
-                        </span>
-                      )}
+                    <td className="px-4 py-3 text-[var(--foreground)] font-mono text-sm">
+                      {lead.itineraryString
+                        ? `${lead.itineraryString} (x${lead.adults + lead.children + lead.infants})`
+                        : "—"}
                     </td>
-                    <td className="px-4 py-3 text-[var(--secondary)]">{formatDate(lead.departureDate)}</td>
-                    <td className="px-4 py-3 text-[var(--secondary)]">{formatDate(lead.returnDate)}</td>
-                    <td className="px-4 py-3 text-[var(--foreground)]">{formatPassengers(lead.adults, lead.children, lead.infants)}</td>
                     <td className="px-4 py-3 text-[var(--foreground)]">{formatCabinClass(lead.cabinClass)}</td>
                     <td className="px-4 py-3 text-[var(--secondary)]">{formatDate(lead.createdAt)}</td>
                     <td className="px-4 py-3">
-                      <span className="inline-flex rounded-full border border-[var(--accent)]/40 bg-[var(--surface-hover)] px-2 py-1 text-xs font-semibold capitalize text-[var(--accent)]">
-                        {lead.workflowStatus}
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)]/10 px-2 py-0.5 text-xs font-medium text-[var(--accent)] capitalize">
+                        {lead.source}
                       </span>
                     </td>
                     <td className="px-4 py-3">

@@ -5,7 +5,6 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Loader2, ArrowLeft, Phone, Mail, Calendar, MapPin, User, Building2, X, ChevronDown, ChevronUp } from "lucide-react";
 import type { AuthUser } from "../../LoginForm";
-import BackendStatus from "../../BackendStatus";
 import { ToastProvider } from "../../components/ToastProvider";
 import { useToast } from "../../components/ToastProvider";
 
@@ -221,9 +220,7 @@ export default function CustomerProfileClient({ params }: CustomerProfileClientP
         <CrmSidebar activeSection={activeSection} currentUser={currentUser} onNavigate={setActiveSection} />
 
         <main className="flex-1 overflow-auto">
-          <BackendStatus />
-
-        <div className="p-6 lg:p-8 space-y-6">
+          <div className="p-6 lg:p-8 space-y-6">
           {/* Header */}
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>

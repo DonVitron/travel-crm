@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import CrmSidebar from "../../components/CrmSidebar";
 import CreateLeadForm from "../../CreateLeadForm";
-import BackendStatus from "../../BackendStatus";
 import type { AuthUser } from "../../LoginForm";
 
 export default function CreateLeadPage() {
@@ -56,34 +55,28 @@ export default function CreateLeadPage() {
   }
 
   return (
-    <>
-      <div className="min-h-screen bg-slate-50 lg:flex">
-<CrmSidebar
-  activeSection="Leads"
-  currentUser={currentUser}
-/>
+    <div className="min-h-screen bg-slate-50 lg:flex">
+      <CrmSidebar
+        activeSection="Leads"
+        currentUser={currentUser}
+      />
 
-        <main className="min-w-0 flex-1 p-5 lg:p-8">
-          <div className="mx-auto max-w-5xl">
-            <button
-              type="button"
-              onClick={() => router.push("/leads")}
-              className="mb-5 text-sm font-medium text-slate-500 hover:text-slate-900"
-            >
-              ← Back to Leads
-            </button>
+      <main className="min-w-0 flex-1 p-5 lg:p-8">
+        <div className="mx-auto max-w-5xl">
+          <button
+            type="button"
+            onClick={() => router.push("/leads")}
+            className="mb-5 text-sm font-medium text-slate-500 hover:text-slate-900"
+          >
+            ← Back to Leads
+          </button>
 
-            <CreateLeadForm
-              accessToken={accessToken}
-              onCreated={(leadId) => router.replace(`/leads/${leadId}`)}
-            />
-          </div>
-        </main>
-      </div>
-
-      <div className="fixed bottom-4 right-4 z-50">
-        <BackendStatus />
-      </div>
-    </>
+          <CreateLeadForm
+            accessToken={accessToken}
+            onCreated={(leadId) => router.replace(`/leads/${leadId}`)}
+          />
+        </div>
+      </main>
+    </div>
   );
 }

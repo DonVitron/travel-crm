@@ -83,9 +83,9 @@ npm run lint             # ESLint (Next.js config)
 
 **Lead Status Flow**:
 ```
-Pool (unassigned) → Active (claimed) → Working → Qualified/Quoted → Sold/Lost
+Pool (unassigned) → Active (claimed) → Working → Quoted → Closed/Sold
 ```
-- `GET /leads/pool` - Unclaimed leads any agent can claim
+- `GET /lead-pool` - Unclaimed leads any agent can claim
 - `POST /leads/:id/claim` - Agent claims lead
 - `PATCH /leads/:id` - Update workflow status
 - `GET /leads/stale` - Admin: leads untouched >24h

@@ -1015,10 +1015,12 @@ export default function LeadsSection({
                     <div>
                       <p className="text-xs text-[var(--secondary)]">Created</p>
                       <p className="mt-1 font-medium">
-                        {new Date(selectedLead.createdAt).toLocaleDateString("en-GB", {
+                        {new Date(selectedLead.createdAt).toLocaleString("en-GB", {
                           day: "numeric",
                           month: "short",
-                          year: "numeric",
+                          hour: "numeric",
+                          minute: "2-digit",
+                          hour12: true,
                         })}
                       </p>
                     </div>
@@ -1034,10 +1036,12 @@ export default function LeadsSection({
                       <p className="text-xs text-[var(--secondary)]">Current assignment date</p>
                       <p className="mt-1 font-medium">
                         {selectedLead.assignedAt
-                          ? new Date(selectedLead.assignedAt).toLocaleDateString("en-GB", {
+                          ? new Date(selectedLead.assignedAt).toLocaleString("en-GB", {
                               day: "numeric",
                               month: "short",
-                              year: "numeric",
+                              hour: "numeric",
+                              minute: "2-digit",
+                              hour12: true,
                             })
                           : "Not assigned"}
                       </p>
@@ -1047,10 +1051,12 @@ export default function LeadsSection({
                       <p className="text-xs text-[var(--secondary)]">Original assignment date</p>
                       <p className="mt-1 font-medium">
                         {selectedLead.originalAssignedAt
-                          ? new Date(selectedLead.originalAssignedAt).toLocaleDateString("en-GB", {
+                          ? new Date(selectedLead.originalAssignedAt).toLocaleString("en-GB", {
                               day: "numeric",
                               month: "short",
-                              year: "numeric",
+                              hour: "numeric",
+                              minute: "2-digit",
+                              hour12: true,
                             })
                           : "Not assigned"}
                       </p>
@@ -1060,10 +1066,12 @@ export default function LeadsSection({
                       <p className="text-xs text-[var(--secondary)]">Last activity</p>
                       <p className="mt-1 font-medium">
                         {selectedLead.lastActivityAt
-                          ? new Date(selectedLead.lastActivityAt).toLocaleDateString("en-GB", {
+                          ? new Date(selectedLead.lastActivityAt).toLocaleString("en-GB", {
                               day: "numeric",
                               month: "short",
-                              year: "numeric",
+                              hour: "numeric",
+                              minute: "2-digit",
+                              hour12: true,
                             })
                           : "No activity recorded"}
                       </p>
@@ -2347,10 +2355,12 @@ export default function LeadsSection({
                           {record.assignmentType.replace("_", " ")}
                         </span>
                         <span className="text-sm text-[var(--secondary)]">
-                          {new Date(record.assignedAt).toLocaleDateString("en-GB", {
+                          {new Date(record.assignedAt).toLocaleString("en-GB", {
                             day: "numeric",
                             month: "short",
-                            year: "numeric",
+                            hour: "numeric",
+                            minute: "2-digit",
+                            hour12: true,
                           })}
                         </span>
                       </div>
@@ -2435,10 +2445,12 @@ export default function LeadsSection({
                           {activity.eventType.replace("_", " ")}
                         </span>
                         <span className="text-xs text-[var(--secondary)]">
-                          {new Date(activity.createdAt).toLocaleDateString("en-GB", {
+                          {new Date(activity.createdAt).toLocaleString("en-GB", {
                             day: "numeric",
                             month: "short",
-                            year: "numeric",
+                            hour: "numeric",
+                            minute: "2-digit",
+                            hour12: true,
                           })}
                         </span>
                       </div>

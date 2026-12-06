@@ -4,7 +4,6 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import CrmDashboard from "../CrmDashboard";
-import BackendStatus from "../BackendStatus";
 import type { AuthUser } from "../LoginForm";
 import { ToastProvider } from "../components/ToastProvider";
 
@@ -55,19 +54,13 @@ export default function LeadsPage() {
   }
 
   return (
-    <>
-      <ToastProvider>
-        <CrmDashboard
-          accessToken={accessToken}
-          currentUser={currentUser}
-          onLogout={handleLogout}
-          initialSection="Leads"
-        />
-      </ToastProvider>
-
-      <div className="fixed bottom-4 right-4 z-50">
-        <BackendStatus />
-      </div>
-    </>
+    <ToastProvider>
+      <CrmDashboard
+        accessToken={accessToken}
+        currentUser={currentUser}
+        onLogout={handleLogout}
+        initialSection="Leads"
+      />
+    </ToastProvider>
   );
 }

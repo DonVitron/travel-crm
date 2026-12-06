@@ -40,15 +40,15 @@ export default function CrmSidebar({
   const isAdminOrManager = currentUser?.role === "admin" || currentUser?.isManager === true;
 
   return (
-    <aside className="flex w-full shrink-0 flex-col border-b border-[var(--border)] bg-[var(--surface)] p-5 text-[var(--foreground)] lg:min-h-screen lg:w-64 lg:border-b-0 lg:border-r">
+    <aside className="flex w-full shrink-0 flex-col border-b border-[var(--dark-border)] bg-[var(--dark-surface)] p-5 text-[var(--dark-foreground)] lg:min-h-screen lg:w-64 lg:border-b-0 lg:border-r">
       <div className="mb-10">
-        <h1 className="text-xl font-bold tracking-widest text-[var(--foreground)]">
-          BUSINESS <span className="text-[var(--accent)]">SKY</span>
+        <h1 className="text-xl font-bold tracking-widest text-[var(--dark-foreground)]">
+          BUSINESS <span className="text-[var(--dark-accent)]">SKY</span>
         </h1>
-        <p className="mt-2 text-xs tracking-wider text-[var(--secondary)]">
+        <p className="mt-2 text-xs tracking-wider text-[var(--dark-secondary)]">
           TRAVEL CRM WORKSPACE
         </p>
-        <div className="mt-5 h-px w-12 bg-[var(--accent)]" />
+        <div className="mt-5 h-px w-12 bg-[var(--dark-accent)]" />
       </div>
 
       <nav className="flex flex-wrap gap-2 lg:flex-col">
@@ -62,15 +62,15 @@ export default function CrmSidebar({
               onClick={() => router.push(sectionRoutes[item.label])}
               className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-left text-sm font-medium transition ${
                 isActive
-                  ? "border-[#C5A059]/40 bg-[#C5A059]/15 text-[#F3E5AB]"
-                  : "border-transparent text-[var(--secondary)] hover:border-[#C5A059]/30 hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+                  ? "border-[var(--dark-accent)]/40 bg-[var(--dark-accent)]/15 text-[#F3E5AB]"
+                  : "border-transparent text-[var(--dark-secondary)] hover:border-[var(--dark-accent)]/30 hover:bg-[var(--dark-surface-hover)] hover:text-[var(--dark-foreground)]"
               }`}
             >
               <span
                 className={`flex h-8 w-8 items-center justify-center rounded-lg text-xs font-bold ${
                   isActive
                     ? "bg-[#D4AF37] text-[#0A0A0A]"
-                    : "bg-[var(--surface-hover)] text-[#C5A059]"
+                    : "bg-[var(--dark-surface-hover)] text-[var(--dark-accent)]"
                 }`}
               >
                 {item.icon}
@@ -87,18 +87,18 @@ export default function CrmSidebar({
             onClick={() => setLeadsOpen(!leadsOpen)}
             className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left text-sm font-medium transition w-full ${
               leadsOpen || ["Active", "Sold", "Closed"].includes(activeSection)
-                ? "border-[#C5A059]/40 bg-[#C5A059]/15 text-[#F3E5AB]"
-                : "border-transparent text-[var(--secondary)] hover:border-[#C5A059]/30 hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+                ? "border-[var(--dark-accent)]/40 bg-[var(--dark-accent)]/15 text-[#F3E5AB]"
+                : "border-transparent text-[var(--dark-secondary)] hover:border-[var(--dark-accent)]/30 hover:bg-[var(--dark-surface-hover)] hover:text-[var(--dark-foreground)]"
             }`}
           >
             <span className="flex items-center gap-3">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--surface-hover)] text-xs font-bold text-[#C5A059]">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--dark-surface-hover)] text-xs font-bold text-[var(--dark-accent)]">
                 L
               </span>
               Leads
             </span>
             <svg
-              className={`flex-shrink-0 h-5 w-5 text-[var(--secondary)] transition-transform ${leadsOpen ? "rotate-180" : ""}`}
+              className={`flex-shrink-0 h-5 w-5 text-[var(--dark-secondary)] transition-transform ${leadsOpen ? "rotate-180" : ""}`}
               fill="none"
               stroke="currentColor"
               viewBox="0 0 24 24"
@@ -108,7 +108,7 @@ export default function CrmSidebar({
           </button>
 
           {leadsOpen && (
-            <div className="mt-1 ml-11 space-y-1 border-l border-[var(--border)] pl-3">
+            <div className="mt-1 ml-11 space-y-1 border-l border-[var(--dark-border)] pl-3">
               {leadsSubmenu.map((item) => {
                 const isActive = activeSection === item.label;
                 return (
@@ -118,15 +118,15 @@ export default function CrmSidebar({
                     onClick={() => router.push(sectionRoutes[item.label])}
                     className={`flex items-center gap-3 rounded-xl border px-4 py-2.5 text-left text-sm font-medium transition w-full ${
                       isActive
-                        ? "border-[#C5A059]/40 bg-[#C5A059]/15 text-[#F3E5AB]"
-                        : "border-transparent text-[var(--secondary)] hover:border-[#C5A059]/30 hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+                        ? "border-[var(--dark-accent)]/40 bg-[var(--dark-accent)]/15 text-[#F3E5AB]"
+                        : "border-transparent text-[var(--dark-secondary)] hover:border-[var(--dark-accent)]/30 hover:bg-[var(--dark-surface-hover)] hover:text-[var(--dark-foreground)]"
                     }`}
                   >
                     <span
                       className={`flex h-6 w-6 items-center justify-center rounded-lg text-[10px] font-bold ${
                         isActive
                           ? "bg-[#D4AF37] text-[#0A0A0A]"
-                          : "bg-[var(--surface-hover)] text-[#C5A059]"
+                          : "bg-[var(--dark-surface-hover)] text-[var(--dark-accent)]"
                       }`}
                     >
                       {item.icon}
@@ -146,11 +146,11 @@ export default function CrmSidebar({
             onClick={() => router.push(sectionRoutes["Lead Pool"])}
             className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-left text-sm font-medium transition ${
               activeSection === "Lead Pool"
-                ? "border-[#C5A059]/40 bg-[#C5A059]/15 text-[#F3E5AB]"
-                : "border-transparent text-[var(--secondary)] hover:border-[#C5A059]/30 hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+                ? "border-[var(--dark-accent)]/40 bg-[var(--dark-accent)]/15 text-[#F3E5AB]"
+                : "border-transparent text-[var(--dark-secondary)] hover:border-[var(--dark-accent)]/30 hover:bg-[var(--dark-surface-hover)] hover:text-[var(--dark-foreground)]"
             }`}
           >
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--surface-hover)] text-xs font-bold text-[#C5A059]">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--dark-surface-hover)] text-xs font-bold text-[var(--dark-accent)]">
               P
             </span>
             Lead Pool
@@ -164,11 +164,11 @@ export default function CrmSidebar({
               onClick={() => router.push(sectionRoutes.Users)}
               className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-left text-sm font-medium transition ${
                 activeSection === "Users"
-                  ? "border-[#C5A059]/40 bg-[#C5A059]/15 text-[#F3E5AB]"
-                  : "border-transparent text-[var(--secondary)] hover:border-[#C5A059]/30 hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+                  ? "border-[var(--dark-accent)]/40 bg-[var(--dark-accent)]/15 text-[#F3E5AB]"
+                  : "border-transparent text-[var(--dark-secondary)] hover:border-[var(--dark-accent)]/30 hover:bg-[var(--dark-surface-hover)] hover:text-[var(--dark-foreground)]"
               }`}
             >
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--surface-hover)] text-xs font-bold text-[#C5A059]">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--dark-surface-hover)] text-xs font-bold text-[var(--dark-accent)]">
                 U
               </span>
               Users
@@ -179,11 +179,11 @@ export default function CrmSidebar({
               onClick={() => router.push(sectionRoutes.Settings)}
               className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-left text-sm font-medium transition ${
                 activeSection === "Settings"
-                  ? "border-[#C5A059]/40 bg-[#C5A059]/15 text-[#F3E5AB]"
-                  : "border-transparent text-[var(--secondary)] hover:border-[#C5A059]/30 hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]"
+                  ? "border-[var(--dark-accent)]/40 bg-[var(--dark-accent)]/15 text-[#F3E5AB]"
+                  : "border-transparent text-[var(--dark-secondary)] hover:border-[var(--dark-accent)]/30 hover:bg-[var(--dark-surface-hover)] hover:text-[var(--dark-foreground)]"
               }`}
             >
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--surface-hover)] text-xs font-bold text-[#C5A059]">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--dark-surface-hover)] text-xs font-bold text-[var(--dark-accent)]">
                 S
               </span>
               Settings

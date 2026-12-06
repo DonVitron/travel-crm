@@ -464,6 +464,17 @@ async list(user: AuthenticatedUser, params: ListQueryParams) {
       else if (segmentCount === 2) itineraryType = 'ROUND_TRIP';
       else if (segmentCount > 2) itineraryType = 'MULTI_CITY';
 
+      // Build full itinerary string (e.g., "JFK-LHR-JFK Dec 7-Dec 24")
+      let itineraryString: string | null = null;
+      if (segmentCount > 0) {
+        const route = segments.map((s) => s.originCode).concat(segments[segmentCount - 1].destinationCode).join('-');
+        const dates = segments.map((s) => {
+          const d = new Date(s.departureDate);
+          return `${d.getDate()} ${d.toLocaleString('en-GB', { month: 'short' })}`;
+        }).join('-');
+        itineraryString = `${route} ${dates}`;
+      }
+
       return {
         ...lead,
         itineraryType,
@@ -473,6 +484,13 @@ async list(user: AuthenticatedUser, params: ListQueryParams) {
         children: flightDetails?.children ?? 0,
         infants: flightDetails?.infants ?? 0,
         cabinClass: flightDetails?.cabinClass ?? null,
+        segments: segments.map((s) => ({
+          segmentNumber: s.segmentNumber,
+          originCode: s.originCode,
+          destinationCode: s.destinationCode,
+          departureDate: s.departureDate,
+        })),
+        itineraryString,
         assignedAgentId: null,
         assignedAgentName: null,
       };
@@ -646,10 +664,10 @@ async list(user: AuthenticatedUser, params: ListQueryParams) {
       throw new BadRequestException('Invalid idempotency key format.');
     }
 
-    // Check for existing lead with same idempotency key (stored in notes as a marker)
+    // Check for existing lead with same idempotency key (stored in dedicated column)
     const existing = await this.dataSource.query(
-      `SELECT id FROM leads WHERE notes LIKE ? LIMIT 1`,
-      [`%[idempotency:${idempotencyKey}]%`],
+      `SELECT id FROM leads WHERE idempotency_key = ? LIMIT 1`,
+      [idempotencyKey],
     ) as LeadRow[];
 
     if (existing.length > 0) {
@@ -678,10 +696,6 @@ async list(user: AuthenticatedUser, params: ListQueryParams) {
       },
       systemUserId,
       async (manager, clientId): Promise<number | string> => {
-        const notesWithIdempotency = fields.notes
-          ? `${fields.notes}\n\n[idempotency:${idempotencyKey}]`
-          : `[idempotency:${idempotencyKey}]`;
-
         const result = (await manager.query(
           `INSERT INTO leads (
             assigned_agent_id,
@@ -693,16 +707,18 @@ async list(user: AuthenticatedUser, params: ListQueryParams) {
             customer_phone,
             workflow_status,
             source,
+            idempotency_key,
             notes
           ) VALUES (
-            NULL, NULL, NULL, ?, ?, ?, ?, 'new', 'website', ?
+            NULL, NULL, NULL, ?, ?, ?, ?, 'new', 'website', ?, ?
           )`,
           [
             clientId,
             fields.customerName,
             fields.customerEmail,
             fields.customerPhone,
-            notesWithIdempotency,
+            idempotencyKey,
+            fields.notes ?? null,
           ],
         )) as { insertId: number | string };
 

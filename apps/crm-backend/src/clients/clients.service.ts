@@ -869,10 +869,24 @@ export class ClientsService {
       return Number(matches[0].id);
     }
 
+    // Generate next customer_id (C-1001, C-1002, etc.)
+    const maxIdRow = (await manager.query(
+      `SELECT customer_id FROM clients WHERE customer_id LIKE 'C-%' ORDER BY customer_id DESC LIMIT 1`,
+    )) as Array<{ customer_id: string }>;
+
+    let nextNumber = 1001;
+    if (maxIdRow.length && maxIdRow[0].customer_id) {
+      const match = maxIdRow[0].customer_id.match(/^C-(\d+)$/);
+      if (match) {
+        nextNumber = parseInt(match[1], 10) + 1;
+      }
+    }
+    const customerId = `C-${String(nextNumber).padStart(4, '0')}`;
+
     const insert = (await manager.query(
-      `INSERT INTO clients (full_name, email, phone, phone_normalized)
-       VALUES (?, ?, ?, ?)`,
-      [contact.fullName, contact.email, contact.phone, phoneNormalized],
+      `INSERT INTO clients (customer_id, full_name, email, phone, phone_normalized)
+       VALUES (?, ?, ?, ?, ?)`,
+      [customerId, contact.fullName, contact.email, contact.phone, phoneNormalized],
     )) as { insertId: number | string };
 
     return Number(insert.insertId);
@@ -920,15 +934,25 @@ export class ClientsService {
       throw new BadRequestException('Notes cannot exceed 5000 characters.');
     }
 
+    // Generate next customer_id (C-1001, C-1002, etc.)
+    const maxIdRow = (await this.dataSource.query(
+      `SELECT customer_id FROM clients WHERE customer_id LIKE 'C-%' ORDER BY customer_id DESC LIMIT 1`,
+    )) as Array<{ customer_id: string }>;
+
+    let nextNumber = 1001;
+    if (maxIdRow.length && maxIdRow[0].customer_id) {
+      const match = maxIdRow[0].customer_id.match(/^C-(\d+)$/);
+      if (match) {
+        nextNumber = parseInt(match[1], 10) + 1;
+      }
+    }
+    const customerId = `C-${String(nextNumber).padStart(4, '0')}`;
+
+    const phoneNormalized = phone ? normalizePhone(phone) : null;
     const insert = (await this.dataSource.query(
-      `INSERT INTO clients (full_name, email, phone, phone_normalized)
-       VALUES (?, ?, ?, ?)`,
-      [
-        fullName,
-        email || null,
-        phone || null,
-        phone ? normalizePhone(phone) : null,
-      ],
+      `INSERT INTO clients (customer_id, full_name, email, phone, phone_normalized)
+       VALUES (?, ?, ?, ?, ?)`,
+      [customerId, fullName, email || null, phone || null, phoneNormalized],
     )) as { insertId: number | string };
 
     const clientId = Number(insert.insertId);

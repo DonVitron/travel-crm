@@ -10,6 +10,17 @@
   --accent: #c5a059;
   --success: #10b981;
   --error: #ef4444;
+
+  /* Dark theme colors - always available for sidebar/topbar */
+  --dark-background: #0f0f11;
+  --dark-foreground: #f9fafb;
+  --dark-surface: #1c1c1e;
+  --dark-surface-hover: #2c2c2e;
+  --dark-border: #374151;
+  --dark-secondary: #9ca3af;
+  --dark-accent: #fcd34d;
+  --dark-success: #2dd4bf;
+  --dark-error: #f87171;
 }
 
 :root[data-theme="dark"] {

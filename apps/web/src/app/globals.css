@@ -485,3 +485,54 @@ button {
   position: relative;
   z-index: 2;
 }
+
+/* ============================================
+   PREMIUM DATE INPUT STYLING
+   ============================================ */
+input[type="date"] {
+  /* Forces the native calendar popup to render in dark mode */
+  color-scheme: dark; 
+  
+  background-color: var(--color-dark-surface);
+  border: 1px solid var(--color-dark-border);
+  border-radius: var(--radius-xl);
+  padding: 0.75rem 1rem;
+  color: var(--color-dark-foreground);
+  transition: all var(--transition-normal);
+  width: 100%;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+}
+
+input[type="date"]:focus {
+  outline: none;
+  border-color: #D4AF37; /* Gold border */
+  box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.15); /* Gold glow */
+}
+
+input[type="date"]:hover {
+  border-color: var(--color-dark-border-strong);
+}
+
+/* Style the calendar icon (Chrome/Edge/Safari) */
+input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.8); /* Make the default icon light for dark mode */
+  cursor: pointer;
+  opacity: 0.6;
+  transition: all var(--transition-fast);
+  padding: 4px;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+  /* Tint the icon gold on hover */
+  filter: invert(0.7) sepia(1) saturate(3) hue-rotate(10deg); 
+}
+
+/* Hide the default "mm/dd/yyyy" placeholder text for a cleaner look when empty */
+input[type="date"]:invalid::-webkit-datetime-edit {
+  color: transparent;
+}
+input[type="date"]::-webkit-datetime-edit {
+  color: var(--color-dark-foreground);
+}
