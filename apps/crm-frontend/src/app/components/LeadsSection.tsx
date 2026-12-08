@@ -9,6 +9,8 @@ import {
 } from "./FlightLocationPicker";
 import CustomSelect from "./CustomSelect";
 import ReassignModal from "./ReassignModal";
+import QuoteCard from "./QuoteCard";
+import { useToast } from "./ToastProvider";
 import type { AuthUser } from "../LoginForm";
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
 export type LeadFlightSegment = {
@@ -92,6 +94,9 @@ export type FlightOption = {
   currency: "USD";
   adultNetPrice: number;
   adultSellingPrice: number;
+  createdBy: number;
+  createdByName: string | null;
+  updatedBy: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -293,8 +298,6 @@ type LeadsSectionProps = {
 
   savingLead: boolean;
   saveLeadDetails: () => Promise<void>;
-  editMessage: string;
-  editError: boolean;
 
   searchText: string;
   setSearchText: Dispatch<SetStateAction<string>>;
@@ -306,8 +309,6 @@ type LeadsSectionProps = {
     status: Lead["workflowStatus"]
   ) => Promise<void>;
   updatingLeadId: number | null;
-  statusUpdateMessage: string;
-  statusUpdateError: boolean;
 
   onCreated: () => void;
   onRefresh: () => void;
@@ -317,8 +318,6 @@ type LeadsSectionProps = {
   setEditingFlightDetails: Dispatch<SetStateAction<boolean>>;
   saveFlightDetails: () => Promise<void>;
   savingFlightDetails: boolean;
-  flightDetailsMessage: string;
-  flightDetailsError: boolean;
 };
 
 export default function LeadsSection({
@@ -370,25 +369,21 @@ export default function LeadsSection({
   editLocationOptions,
   savingLead,
   saveLeadDetails,
-  editMessage,
-  editError,
   searchText,
   setSearchText,
   statusFilter,
   setStatusFilter,
   updateLeadStatus,
   updatingLeadId,
-  statusUpdateMessage,
-  statusUpdateError,
   onCreated,
   onRefresh,
   editingFlightDetails,
   setEditingFlightDetails,
   saveFlightDetails,
   savingFlightDetails,
-  flightDetailsMessage,
-  flightDetailsError,
 }: LeadsSectionProps) {
+  const { showToast } = useToast();
+
   const [flightOptionModalOpen, setFlightOptionModalOpen] = useState(false);
   const [editingFlightOption, setEditingFlightOption] = useState<FlightOption | null>(null);
   const [previewFlightOption, setPreviewFlightOption] = useState<FlightOption | null>(null);
@@ -459,6 +454,9 @@ export default function LeadsSection({
       });
       const result = await response.json();
       if (response.ok && result?.data) {
+        if (process.env.NODE_ENV === 'development') {
+          console.log('[LeadsSection] fetchAgents result:', result.data);
+        }
         setAgents(result.data);
       }
     } catch {
@@ -552,6 +550,14 @@ export default function LeadsSection({
       fetchAgents();
     }
   }, [editingLead, currentUser?.role, currentUser?.isManager, accessToken]);
+
+  // Fetch agents when a lead is selected (for flight options display)
+  // Always fetch when selectedLead changes to ensure we have agents for QuoteCard
+  useEffect(() => {
+    if (selectedLead && !agentsLoading) {
+      fetchAgents();
+    }
+  }, [selectedLead, agentsLoading, accessToken]);
 
   useEffect(() => {
     if (previewFlightOption && selectedLead) {
@@ -776,8 +782,15 @@ export default function LeadsSection({
         quoteRecipientEmail,
       );
 
-      setQuoteMessage(result.message || "Quote sent successfully.");
-      setQuoteError(false);
+      // Show success toast and close modal
+      showToast({
+        type: "success",
+        message: result.message || "Quote sent successfully.",
+      });
+      setPreviewFlightOption(null);
+      setPreviewHtml(null);
+      setPreviewError(null);
+      setQuoteRecipientEmail("");
     } catch (error) {
       setQuoteMessage(
         error instanceof Error
@@ -845,6 +858,10 @@ export default function LeadsSection({
     if (!selectedLead) return;
     setActivityTimelineModalOpen(true);
     fetchActivityLog(selectedLead.id);
+    // Ensure agents are loaded for name lookup in assignment_change events
+    if (agents.length === 0 && !agentsLoading) {
+      fetchAgents();
+    }
   }
 
   return (
@@ -1159,59 +1176,33 @@ export default function LeadsSection({
                             Flight itinerary
                           </p>
 
-                          <div className="mt-2 space-y-3">
-                            {selectedLead.flightDetails.segments.map(
-                              (segment) => (
-                                <div
-                                  key={segment.segmentNumber}
-                                  className="rounded-xl border border-[var(--border)] bg-[var(--surface-hover)] p-4 shadow-sm"
-                                >
-                                  <p className="text-xs font-medium text-[var(--secondary)]">
-                                    Segment {segment.segmentNumber}
-                                  </p>
-
-                                  <div className="mt-2 grid gap-3 sm:grid-cols-2">
-                                    <div>
-                                      <p className="text-xs font-medium uppercase tracking-wide text-[var(--secondary)]">
-                                        From
-                                      </p>
-                                      <p className="mt-1 font-semibold text-[var(--foreground)]">
-                                        {segment.originName} (
-                                        {segment.originCode})
-                                      </p>
-                                    </div>
-
-                                    <div>
-                                      <p className="text-xs font-medium uppercase tracking-wide text-[var(--secondary)]">
-                                        To
-                                      </p>
-                                      <p className="mt-1 font-semibold text-[var(--foreground)]">
-                                        {segment.destinationName} (
-                                        {segment.destinationCode})
-                                      </p>
-                                    </div>
-                                  </div>
-
-                                  <div className="mt-3">
-                                    <p className="text-xs font-medium uppercase tracking-wide text-[var(--secondary)]">
-                                      Departure date
-                                    </p>
-                                    <p className="mt-1 font-semibold text-[var(--foreground)]">
+                          <div className="mt-2">
+                            {selectedLead.flightDetails.segments.length > 0 ? (
+                              <div className="flex flex-wrap items-center gap-4">
+                                {selectedLead.flightDetails.segments.map((segment) => (
+                                  <div
+                                    key={segment.segmentNumber}
+                                    className="flex items-center gap-2 px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--surface-hover)]"
+                                  >
+                                    <span className="text-xs font-semibold text-[var(--foreground)] font-mono">
+                                      {segment.originCode}
+                                    </span>
+                                    <span className="text-[var(--secondary)]">→</span>
+                                    <span className="text-xs font-semibold text-[var(--foreground)] font-mono">
+                                      {segment.destinationCode}
+                                    </span>
+                                    <span className="text-xs text-[var(--secondary)]">
                                       {new Date(
                                         `${segment.departureDate}T00:00:00`,
                                       ).toLocaleDateString("en-GB", {
                                         day: "numeric",
                                         month: "short",
-                                        year: "numeric",
                                       })}
-                                    </p>
+                                    </span>
                                   </div>
-                                </div>
-                              ),
-                            )}
-
-                            {selectedLead.flightDetails.segments.length ===
-                              0 && (
+                                ))}
+                              </div>
+                            ) : (
                               <p className="text-sm text-[var(--secondary)]">
                                 No flight segments provided.
                               </p>
@@ -1265,65 +1256,35 @@ export default function LeadsSection({
                         No Flight Options saved for this Lead.
                       </p>
                     ) : (
-                      <div className="mt-4 space-y-5">
+                      <div className="mt-4 space-y-4">
                         {[...flightOptions]
                           .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-                          .map((option) => (
-                          <div
-                            key={option.id}
-                            className="rounded-xl border border-[var(--border)] bg-[var(--surface-hover)] p-5 shadow-sm"
-                          >
-                            <div className="mb-3 flex items-center justify-between gap-3">
-                              <h4 className="text-base font-bold tracking-wide text-[var(--foreground)]">
-                                #{option.id}
-                              </h4>
-
-                              <div className="flex items-center gap-4">
-                                <div className="text-sm text-right">
-                                  <p>
-                                    <span className="text-[var(--secondary)]">Adult NET:</span>{" "}
-                                    ${option.adultNetPrice.toFixed(2)}
-                                  </p>
-                                  <p className="font-bold text-[var(--accent)]">
-                                    <span className="font-normal text-[var(--secondary)]">
-                                      Adult Selling Price:
-                                    </span>{" "}
-                                    ${option.adultSellingPrice.toFixed(2)}
-                                  </p>
-                                </div>
-
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setPreviewFlightOption(option);
-                                    setQuoteRecipientEmail(
-                                      activeEmailContacts[0]?.contactValue ?? "",
-                                    );
-                                    setQuoteMessage("");
-                                    setQuoteError(false);
-                                  }}
-                                  className="rounded-lg border border-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--accent)] transition hover:bg-[var(--surface)]"
-                                >
-                                  Preview Quote
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() => openEditFlightOption(option)}
-                                  className="rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium text-[var(--foreground)] transition hover:bg-[var(--surface)]"
-                                >
-                                  Edit
-                                </button>
-                              </div>
-                            </div>
-
-                            <div className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4">
-                              <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-sm leading-7 text-[var(--foreground)]">
-                                {formatFlightOptionAsText(option.itinerary)}
-                              </pre>
-                            </div>
-                          </div>
-                        ))}
+                          .map((option) => {
+                            if (process.env.NODE_ENV === 'development') {
+                              console.log('[LeadsSection] Rendering QuoteCard:', { optionId: option.id, createdBy: option.createdBy, agentsPassed: agents.map(a => ({ id: a.id, fullName: a.fullName })) });
+                            }
+                            return (
+                              <QuoteCard
+                                key={option.id}
+                                option={{
+                                  ...option,
+                                  status: "new" as const,
+                                  isPrimary: false,
+                                  quoteReference: `QT-${option.id}`,
+                                }}
+                                agents={agents}
+                                onSendQuote={(opt) => {
+                                  setPreviewFlightOption(opt);
+                                  setQuoteRecipientEmail(
+                                    activeEmailContacts[0]?.contactValue ?? "",
+                                  );
+                                  setQuoteMessage("");
+                                  setQuoteError(false);
+                                }}
+                                onViewOption={(opt) => openEditFlightOption(opt)}
+                              />
+                            );
+                          })}
                       </div>
                     )}
                   </div>
@@ -1587,17 +1548,6 @@ export default function LeadsSection({
                 />
               </div>
 
-              {editMessage && (
-                <p
-                  role={editError ? "alert" : "status"}
-                  className={`text-sm ${
-                    editError ? "text-red-500" : "text-emerald-500"
-                  }`}
-                >
-                  {editMessage}
-                </p>
-              )}
-
               {/* Modal Footer Actions */}
               <div className="flex justify-end gap-3 pt-4 border-t border-[var(--border)]">
                 <button
@@ -1826,17 +1776,6 @@ export default function LeadsSection({
                 )}
               </div>
 
-              {flightDetailsMessage && (
-                <p
-                  role={flightDetailsError ? "alert" : "status"}
-                  className={`text-sm ${
-                    flightDetailsError ? "text-red-500" : "text-emerald-500"
-                  }`}
-                >
-                  {flightDetailsMessage}
-                </p>
-              )}
-
               {/* Modal Footer Actions */}
               <div className="flex justify-end gap-3 pt-4 border-t border-[var(--border)]">
                 <button
@@ -1862,17 +1801,6 @@ export default function LeadsSection({
 
         {initialLeadId === undefined && (
           <>
-            {statusUpdateMessage && (
-              <p
-                role={statusUpdateError ? "alert" : "status"}
-                className={`mt-4 text-sm ${
-                  statusUpdateError ? "text-red-600" : "text-green-700"
-                }`}
-              >
-                {statusUpdateMessage}
-              </p>
-            )}
-
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               <input
                 type="search"
@@ -2270,8 +2198,8 @@ export default function LeadsSection({
                 </p>
               )}
 
-              {quoteMessage && (
-                <p className={`mb-4 text-sm ${quoteError ? 'text-[var(--error)]' : 'text-[var(--success)]'}`}>
+              {quoteMessage && quoteError && (
+                <p className="mb-4 text-sm text-[var(--error)]">
                   {quoteMessage}
                 </p>
               )}
@@ -2462,9 +2390,16 @@ export default function LeadsSection({
                         <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 text-sm">
                           {activity.oldValue !== undefined && activity.oldValue !== null && (() => {
                             const oldVal = activity.oldValue;
-                            const displayValue = typeof oldVal === "object" && oldVal !== null
-                              ? JSON.stringify(oldVal, null, 2)
-                              : String(oldVal);
+                            let displayValue: string;
+                            // Special handling for assignment_change event type
+                            if (activity.eventType === "assignment_change" && typeof oldVal === "object" && oldVal !== null && "agentId" in oldVal) {
+                              const agentId = (oldVal as { agentId: number | null }).agentId;
+                              displayValue = agentId ? (agents.find(a => a.id === agentId)?.fullName ?? `Agent #${agentId}`) : "Unassigned";
+                            } else {
+                              displayValue = typeof oldVal === "object" && oldVal !== null
+                                ? JSON.stringify(oldVal, null, 2)
+                                : String(oldVal);
+                            }
                             return (
                               <div>
                                 <p className="text-[var(--secondary)]">Previous Value</p>
@@ -2476,9 +2411,16 @@ export default function LeadsSection({
                           })()}
                           {activity.newValue !== undefined && activity.newValue !== null && (() => {
                             const newVal = activity.newValue;
-                            const displayValue = typeof newVal === "object" && newVal !== null
-                              ? JSON.stringify(newVal, null, 2)
-                              : String(newVal);
+                            let displayValue: string;
+                            // Special handling for assignment_change event type
+                            if (activity.eventType === "assignment_change" && typeof newVal === "object" && newVal !== null && "agentId" in newVal) {
+                              const agentId = (newVal as { agentId: number | null }).agentId;
+                              displayValue = agentId ? (agents.find(a => a.id === agentId)?.fullName ?? `Agent #${agentId}`) : "Unassigned";
+                            } else {
+                              displayValue = typeof newVal === "object" && newVal !== null
+                                ? JSON.stringify(newVal, null, 2)
+                                : String(newVal);
+                            }
                             return (
                               <div>
                                 <p className="text-[var(--secondary)]">New Value</p>

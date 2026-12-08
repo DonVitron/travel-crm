@@ -954,7 +954,7 @@ async list(user: AuthenticatedUser, params: ListQueryParams) {
    * Reopen a closed lead - Admin only.
    * Sets status back to 'processing' and clears closing reason/explanation.
    */
-  async reopenLead(user: AuthenticatedUser, id: string) {
+  async reopenLead(user: AuthenticatedUser, id: string, assignedAgentId: number | null | undefined = undefined) {
     if (user.role !== 'admin') {
       throw new ForbiddenException('Only admins can reopen closed leads.');
     }
@@ -963,24 +963,32 @@ async list(user: AuthenticatedUser, params: ListQueryParams) {
 
     // Get current status for activity log
     const currentLead = await this.findById(id);
-    const previousStatus = currentLead?.workflow_status;
+    const previousStatus = currentLead?.workflowStatus;
     const previousClosingReason = currentLead?.closing_reason;
     const previousClosingExplanation = currentLead?.closing_explanation;
+    const previousAssignedAgentId = currentLead?.assignedAgentId;
 
-    if (previousStatus !== 'closed') {
+    if ((previousStatus as string)?.toLowerCase() !== 'closed') {
       throw new BadRequestException('Only closed leads can be reopened.');
     }
 
-    // Update lead status to processing and clear closing fields
+    // Determine new assigned agent: explicitly provided (number or null), else keep previous, else null (pool)
+    const newAssignedAgentId = assignedAgentId !== undefined ? assignedAgentId : previousAssignedAgentId ?? null;
+
+    // If going back to pool (null), status should be 'new'; otherwise 'processing'
+    const newWorkflowStatus = newAssignedAgentId === null ? 'new' : 'processing';
+
+    // Update lead status and clear closing fields
     await this.dataSource.query(
       `UPDATE leads
-       SET workflow_status = 'processing',
+       SET workflow_status = ?,
            closing_reason = NULL,
            closing_explanation = NULL,
            closed_at = NULL,
+           assigned_agent_id = ?,
            last_activity_at = NOW()
        WHERE id = ?`,
-      [id],
+      [newWorkflowStatus, newAssignedAgentId, id],
     );
 
     // Record activity log for reopen
@@ -990,9 +998,10 @@ async list(user: AuthenticatedUser, params: ListQueryParams) {
       {
         workflowStatus: previousStatus,
         closingReason: previousClosingReason,
-        closingExplanation: previousClosingExplanation
+        closingExplanation: previousClosingExplanation,
+        assignedAgentId: previousAssignedAgentId
       },
-      { workflowStatus: 'processing' },
+      { workflowStatus: newWorkflowStatus, assignedAgentId: newAssignedAgentId },
       String(user.id),
     );
 
@@ -1267,19 +1276,26 @@ async list(user: AuthenticatedUser, params: ListQueryParams) {
 
     const rows = await this.dataSource.query(
       `SELECT
-         id,
-         lead_id AS leadId,
-         itinerary,
-         currency,
-         adult_net_price AS adultNetPrice,
-         adult_selling_price AS adultSellingPrice,
-         created_by AS createdBy,
-         updated_by AS updatedBy,
-         created_at AS createdAt,
-         updated_at AS updatedAt
-       FROM flight_options
-       WHERE lead_id = ?
-       ORDER BY created_at ASC, id ASC`,
+         fo.id,
+         fo.lead_id AS leadId,
+         fo.itinerary,
+         fo.currency,
+         fo.adult_net_price AS adultNetPrice,
+         fo.adult_selling_price AS adultSellingPrice,
+         fo.status,
+         fo.is_primary AS isPrimary,
+         fo.sent_at AS sentAt,
+         fo.viewed_at AS viewedAt,
+         fo.sold_at AS soldAt,
+         fo.created_by AS createdBy,
+         u.full_name AS createdByName,
+         fo.updated_by AS updatedBy,
+         fo.created_at AS createdAt,
+         fo.updated_at AS updatedAt
+       FROM flight_options fo
+       LEFT JOIN users u ON u.id = fo.created_by
+       WHERE fo.lead_id = ?
+       ORDER BY fo.is_primary DESC, fo.created_at ASC, fo.id ASC`,
       [leadId],
     );
 
@@ -1351,6 +1367,11 @@ async list(user: AuthenticatedUser, params: ListQueryParams) {
           itinerary,
           adultNetPrice: Number(row.adultNetPrice),
           adultSellingPrice: Number(row.adultSellingPrice),
+          status: row.status as 'new' | 'sent' | 'viewed' | 'sold' | 'rejected',
+          isPrimary: Boolean(row.isPrimary),
+          sentAt: row.sentAt ?? null,
+          viewedAt: row.viewedAt ?? null,
+          soldAt: row.soldAt ?? null,
         };
       }),
     };
@@ -1582,6 +1603,11 @@ async list(user: AuthenticatedUser, params: ListQueryParams) {
          currency,
          adult_net_price AS adultNetPrice,
          adult_selling_price AS adultSellingPrice,
+         status,
+         is_primary AS isPrimary,
+         sent_at AS sentAt,
+         viewed_at AS viewedAt,
+         sold_at AS soldAt,
          created_by AS createdBy,
          updated_by AS updatedBy,
          created_at AS createdAt,
@@ -1601,8 +1627,125 @@ async list(user: AuthenticatedUser, params: ListQueryParams) {
             : rows[0].itinerary,
         adultNetPrice: Number(rows[0].adultNetPrice),
         adultSellingPrice: Number(rows[0].adultSellingPrice),
+        status: rows[0].status as 'new' | 'sent' | 'viewed' | 'sold' | 'rejected',
+        isPrimary: Boolean(rows[0].isPrimary),
+        sentAt: rows[0].sentAt ?? null,
+        viewedAt: rows[0].viewedAt ?? null,
+        soldAt: rows[0].soldAt ?? null,
       },
     };
+  }
+
+  /**
+   * Update flight option status (new, sent, viewed, sold, rejected).
+   */
+  async updateFlightOptionStatus(
+    user: AuthenticatedUser,
+    leadId: string,
+    optionId: string,
+    status: 'new' | 'sent' | 'viewed' | 'sold' | 'rejected',
+  ) {
+    await this.assertCanAccessFlightOptions(user, leadId);
+
+    const validStatuses = ['new', 'sent', 'viewed', 'sold', 'rejected'] as const;
+    if (!validStatuses.includes(status)) {
+      throw new BadRequestException('Invalid flight option status.');
+    }
+
+    const existing = await this.dataSource.query(
+      `SELECT id FROM flight_options WHERE id = ? AND lead_id = ? LIMIT 1`,
+      [optionId, leadId],
+    );
+
+    if (!existing.length) {
+      throw new NotFoundException('Flight Option not found.');
+    }
+
+    // Build update query with timestamp fields based on status
+    const timestampFields: string[] = [];
+    const now = 'NOW()';
+
+    switch (status) {
+      case 'sent':
+        timestampFields.push(`sent_at = ${now}`);
+        break;
+      case 'viewed':
+        timestampFields.push(`viewed_at = ${now}`);
+        break;
+      case 'sold':
+        timestampFields.push(`sold_at = ${now}`);
+        break;
+    }
+
+    const setClause = [`status = ?`, `updated_by = ?`, `updated_at = CURRENT_TIMESTAMP`, ...timestampFields].join(', ');
+
+    await this.dataSource.query(
+      `UPDATE flight_options SET ${setClause} WHERE id = ? AND lead_id = ?`,
+      [status, user.id, optionId, leadId],
+    );
+
+    // Record activity log for status change
+    await this.recordActivity(
+      leadId,
+      'flight_option_updated',
+      null,
+      {
+        flightOptionId: Number(optionId),
+        status,
+      },
+      String(user.id),
+    );
+
+    return this.listFlightOptions(user, leadId);
+  }
+
+  /**
+   * Toggle flight option as primary.
+   * Only one option per lead can be primary at a time.
+   */
+  async toggleFlightOptionPrimary(
+    user: AuthenticatedUser,
+    leadId: string,
+    optionId: string,
+    isPrimary: boolean,
+  ) {
+    await this.assertCanAccessFlightOptions(user, leadId);
+
+    const existing = await this.dataSource.query(
+      `SELECT id FROM flight_options WHERE id = ? AND lead_id = ? LIMIT 1`,
+      [optionId, leadId],
+    );
+
+    if (!existing.length) {
+      throw new NotFoundException('Flight Option not found.');
+    }
+
+    // If setting to primary, first unset any other primary for this lead
+    if (isPrimary) {
+      await this.dataSource.query(
+        `UPDATE flight_options SET is_primary = FALSE, updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE lead_id = ? AND is_primary = TRUE`,
+        [user.id, leadId],
+      );
+    }
+
+    await this.dataSource.query(
+      `UPDATE flight_options SET is_primary = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND lead_id = ?`,
+      [isPrimary, user.id, optionId, leadId],
+    );
+
+    // Record activity log for primary toggle
+    await this.recordActivity(
+      leadId,
+      'flight_option_updated',
+      null,
+      {
+        flightOptionId: Number(optionId),
+        isPrimary,
+      },
+      String(user.id),
+    );
+
+    return this.listFlightOptions(user, leadId);
   }
 
   private async assertCanAccessFlightOptions(

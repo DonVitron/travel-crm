@@ -222,6 +222,46 @@ export class LeadsController {
   }
 
   @UseGuards(JwtAuthGuard)
+  @Patch(':id/flight-options/:optionId/status')
+  updateFlightOptionStatus(
+    @Param('id') id: string,
+    @Param('optionId') optionId: string,
+    @Body() body: { status: unknown },
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const status = body?.status;
+    if (!status || typeof status !== 'string') {
+      throw new BadRequestException('Status is required and must be a string.');
+    }
+    return this.leadsService.updateFlightOptionStatus(
+      req.user,
+      parseLeadId(id),
+      parseLeadId(optionId),
+      status as 'new' | 'sent' | 'viewed' | 'sold' | 'rejected',
+    );
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Patch(':id/flight-options/:optionId/primary')
+  toggleFlightOptionPrimary(
+    @Param('id') id: string,
+    @Param('optionId') optionId: string,
+    @Body() body: { isPrimary: unknown },
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const isPrimary = body?.isPrimary;
+    if (typeof isPrimary !== 'boolean') {
+      throw new BadRequestException('isPrimary is required and must be a boolean.');
+    }
+    return this.leadsService.toggleFlightOptionPrimary(
+      req.user,
+      parseLeadId(id),
+      parseLeadId(optionId),
+      isPrimary,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Get(':id')
   getById(
     @Param('id') id: string,
@@ -340,8 +380,11 @@ export class LeadsController {
   @Post(':id/reopen')
   reopenLead(
     @Param('id') id: string,
+    @Body() body: { assignedAgentId?: number | null },
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.leadsService.reopenLead(req.user, parseLeadId(id));
+    // undefined = not provided (keep previous), null = explicit pool, number = specific agent
+    const assignedAgentId = body?.assignedAgentId ?? undefined;
+    return this.leadsService.reopenLead(req.user, parseLeadId(id), assignedAgentId);
   }
 }

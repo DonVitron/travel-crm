@@ -219,20 +219,65 @@ export function generateFlightQuoteEmail(data: QuoteEmailData): QuoteEmailResult
     });
   });
 
-  // Build route name from first origin to last destination
-  const firstOrigin = allLegs[0]?.origin.city ? `${allLegs[0].origin.city} (${allLegs[0].origin.code})` : allLegs[0]?.origin.code || '';
-  const lastDest = allLegs[allLegs.length - 1]?.destination.city ? `${allLegs[allLegs.length - 1].destination.city} (${allLegs[allLegs.length - 1].destination.code})` : allLegs[allLegs.length - 1]?.destination.code || '';
-  const routeName = `${firstOrigin} - ${lastDest}`;
+  // Build flight legs HTML grouped by slice
+  // Each slice gets its own route header and flight card
+  let allSlicesHtml = '';
 
-  // Build flight legs HTML
-  allLegs.forEach((leg, index) => {
-    const airlineColor = getAirlineColor(leg.carrierCode);
-    const originDep = formatDateTime(leg.origin.time);
-    const destArr = formatDateTime(leg.destination.time);
-    const duration = formatDuration(leg.durationMinutes);
-    const isLast = index === allLegs.length - 1;
+  data.itinerary.slices.forEach((slice, sliceIndex) => {
+    // Build route name for this slice
+    const origin = slice.origin.city ? `${slice.origin.city} (${slice.origin.code})` : slice.origin.code;
+    const destination = slice.destination.city ? `${slice.destination.city} (${slice.destination.code})` : slice.destination.code;
+    const sliceRouteName = `${origin} - ${destination}`;
 
-    flightDetailsHtml += `
+    // Collect legs for this slice
+    const sliceLegs: typeof allLegs = [];
+    let sliceTravelMinutes = 0;
+
+    slice.segments.forEach((segment: FlightOptionSegment) => {
+      segment.legs.forEach((leg: FlightOptionLeg) => {
+        const carrierName = segment.marketingCarrier.sourceName;
+        const flightNumber = `${segment.marketingCarrier.code} ${segment.marketingFlightNumber}`;
+        const airlineCode = segment.marketingCarrier.code;
+        const originCity = leg.origin.city ?? leg.origin.code;
+        const destCity = leg.destination.city ?? leg.destination.code;
+
+        // Get cabin class from bookingInfos
+        const cabinClass = segment.bookingInfos[0]?.cabin ?? 'Economy';
+
+        sliceLegs.push({
+          carrierCode: airlineCode,
+          carrierName,
+          flightNumber,
+          aircraft: leg.aircraft ?? 'N/A',
+          origin: {
+            code: leg.origin.code,
+            city: leg.origin.city ?? undefined,
+            time: leg.departureAt,
+          },
+          destination: {
+            code: leg.destination.code,
+            city: leg.destination.city ?? undefined,
+            time: leg.arrivalAt,
+          },
+          durationMinutes: leg.durationMinutes,
+          cabinClass,
+          layoverAfterMinutes: leg.layoverAfterMinutes,
+          layoverAirport: leg.layoverAirport ?? undefined,
+        });
+        sliceTravelMinutes += leg.durationMinutes;
+      });
+    });
+
+    // Build legs HTML for this slice
+    let sliceFlightDetailsHtml = '';
+    sliceLegs.forEach((leg, index) => {
+      const airlineColor = getAirlineColor(leg.carrierCode);
+      const originDep = formatDateTime(leg.origin.time);
+      const destArr = formatDateTime(leg.destination.time);
+      const duration = formatDuration(leg.durationMinutes);
+      const isLast = index === sliceLegs.length - 1;
+
+      sliceFlightDetailsHtml += `
             <!-- Flight Leg ${index + 1}: ${leg.origin.code} to ${leg.destination.code} -->
             <div style="padding: 18px 20px;${isLast ? '' : ' border-bottom: 1px solid #EEEEEE;'}">
               <!-- Top row: Airline info, class, duration -->
@@ -282,20 +327,84 @@ export function generateFlightQuoteEmail(data: QuoteEmailData): QuoteEmailResult
               </table>
             </div>`;
 
-    // Add layover box if not last leg
-    if (!isLast && leg.layoverAfterMinutes !== null && leg.layoverAfterMinutes > 0) {
-      const layoverDuration = formatDuration(leg.layoverAfterMinutes);
-      flightDetailsHtml += `
+      // Add layover box if not last leg
+      if (!isLast && leg.layoverAfterMinutes !== null && leg.layoverAfterMinutes > 0) {
+        const layoverDuration = formatDuration(leg.layoverAfterMinutes);
+        sliceFlightDetailsHtml += `
             <!-- Layover Box -->
             <div style="margin: 0 20px 0 20px; padding: 10px 16px; border: 1px solid #E0E0E0; border-radius: 4px; text-align: center; font-size: 13px; color: #666666; background-color: #FAFAFA;">
               🕐 ${escapeHtml(layoverDuration)} layover in ${escapeHtml(leg.layoverAirport || leg.destination.city || leg.destination.code)}
             </div>`;
+      }
+    });
+
+    const sliceTravelTime = formatDuration(sliceTravelMinutes);
+
+    // Build slice card HTML
+    let sliceHtml = `
+    <!-- ==================== SLICE ${sliceIndex + 1} ROUTE HEADER ==================== -->
+    <table width="100%" cellpadding="0" cellspacing="0" border="0">
+      <tr>
+        <td style="padding: ${sliceIndex === 0 ? '0' : '25px'} 40px 15px 40px;">
+          <div style="font-size: 22px; font-weight: bold; color: #222222; border-left: 4px solid ${primaryColor}; padding-left: 12px;">
+            ${escapeHtml(sliceRouteName)}
+          </div>
+        </td>
+      </tr>
+    </table>`;
+
+    // Add Price Bar after first slice's route header (before its flight card)
+    if (sliceIndex === 0) {
+      sliceHtml += `
+    <!-- ==================== PRICE BAR ==================== -->
+    <table width="100%" cellpadding="0" cellspacing="0" border="0">
+      <tr>
+        <td style="padding: 0 40px 20px 40px;">
+          <table width="100%" cellpadding="0" cellspacing="0" border="0" style="border: 1px solid #E0E0E0; border-radius: 4px; overflow: hidden;">
+            <tr>
+              <td style="background-color: #F8F8F8; padding: 16px 20px; font-size: 16px; color: #333333;">
+                <strong style="font-size: 18px;">${formattedPrice}</strong> per person
+              </td>
+              <td style="background-color: ${primaryColor}; padding: 16px 30px; text-align: center; width: 160px;">
+                <a href="${publicDomain}/leads/${data.leadId}" style="color: #FFFFFF; font-size: 14px; font-weight: bold; text-decoration: none; text-transform: uppercase; letter-spacing: 1px;">VIEW DEAL</a>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>`;
     }
+
+    sliceHtml += `
+    <!-- ==================== SLICE ${sliceIndex + 1} FLIGHT CARD ==================== -->
+    <table width="100%" cellpadding="0" cellspacing="0" border="0">
+      <tr>
+        <td style="padding: 0 40px 25px 40px;">
+          <div style="border: 1px solid #E0E0E0; border-radius: 6px; overflow: hidden;">
+
+            <!-- Flight Card Header Row -->
+            <div style="background-color: #E8EDF3; padding: 14px 20px;">
+              <table width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td style="font-size: 14px; font-weight: bold; color: #333333;">${escapeHtml(sliceRouteName)}</td>
+                  <td style="font-size: 13px; color: #555555; text-align: right;">Travel Time: ${escapeHtml(sliceTravelTime)}</td>
+                </tr>
+              </table>
+            </div>
+
+            ${sliceFlightDetailsHtml}
+
+          </div>
+        </td>
+      </tr>
+    </table>`;
+
+    allSlicesHtml += sliceHtml;
   });
 
   const totalTravelTime = formatDuration(totalTravelMinutes);
 
-  // Text version
+  // Text version - build per-slice
   const textParts: string[] = [
     headerText ? `${headerText}\n` : '',
     `Dear ${data.customerName || 'Valued Customer'},`,
@@ -303,27 +412,48 @@ export function generateFlightQuoteEmail(data: QuoteEmailData): QuoteEmailResult
     'Thank you for choosing ' + companyName + '.',
     'Below you will find the ticket option currently available per your request.',
     '',
-    `Route: ${routeName}`,
-    `Total Travel Time: ${totalTravelTime}`,
-    '',
   ];
 
-  allLegs.forEach((leg, index) => {
-    const originDep = formatDateTime(leg.origin.time);
-    const destArr = formatDateTime(leg.destination.time);
-    const duration = formatDuration(leg.durationMinutes);
+  data.itinerary.slices.forEach((slice, sliceIndex) => {
+    const origin = slice.origin.city ? `${slice.origin.city} (${slice.origin.code})` : slice.origin.code;
+    const destination = slice.destination.city ? `${slice.destination.city} (${slice.destination.code})` : slice.destination.code;
+    const sliceRouteName = `${origin} - ${destination}`;
 
-    textParts.push(`${leg.carrierName} ${leg.flightNumber} (${leg.aircraft}) - ${leg.cabinClass}`);
-    textParts.push(`  ${leg.origin.city ? `${leg.origin.city} ` : ''}${leg.origin.code} (${originDep.date} ${originDep.time}) → ${leg.destination.city ? `${leg.destination.city} ` : ''}${leg.destination.code} (${destArr.date} ${destArr.time})`);
-    textParts.push(`  Duration: ${duration}`);
+    textParts.push(`${sliceIndex === 0 ? 'Outbound' : 'Return'} Route: ${sliceRouteName}`);
+    textParts.push('');
 
-    if (leg.layoverAfterMinutes !== null && leg.layoverAfterMinutes > 0) {
-      const layover = formatDuration(leg.layoverAfterMinutes);
-      textParts.push(`  Connection: ${layover} at ${leg.layoverAirport || leg.destination.city || leg.destination.code}`);
-    }
+    // Collect legs for this slice
+    let sliceTravelMinutes = 0;
+    slice.segments.forEach((segment: FlightOptionSegment) => {
+      segment.legs.forEach((leg: FlightOptionLeg) => {
+        const carrierName = segment.marketingCarrier.sourceName;
+        const flightNumber = `${segment.marketingCarrier.code} ${segment.marketingFlightNumber}`;
+        const aircraft = leg.aircraft ?? 'N/A';
+        const cabinClass = segment.bookingInfos[0]?.cabin ?? 'Economy';
+        const originDep = formatDateTime(leg.departureAt);
+        const destArr = formatDateTime(leg.arrivalAt);
+        const duration = formatDuration(leg.durationMinutes);
+
+        textParts.push(`${carrierName} ${flightNumber} (${aircraft}) - ${cabinClass}`);
+        textParts.push(`  ${leg.origin.city ? `${leg.origin.city} ` : ''}${leg.origin.code} (${originDep.date} ${originDep.time}) → ${leg.destination.city ? `${leg.destination.city} ` : ''}${leg.destination.code} (${destArr.date} ${destArr.time})`);
+        textParts.push(`  Duration: ${duration}`);
+
+        if (leg.layoverAfterMinutes !== null && leg.layoverAfterMinutes > 0) {
+          const layover = formatDuration(leg.layoverAfterMinutes);
+          textParts.push(`  Connection: ${layover} at ${leg.layoverAirport || leg.destination.city || leg.destination.code}`);
+        }
+        textParts.push('');
+        sliceTravelMinutes += leg.durationMinutes;
+      });
+    });
+
+    const sliceTravelTime = formatDuration(sliceTravelMinutes);
+    textParts.push(`Travel Time: ${sliceTravelTime}`);
     textParts.push('');
   });
 
+  textParts.push(`Total Travel Time: ${totalTravelTime}`);
+  textParts.push('');
   textParts.push(`TOTAL PRICE: ${formattedPrice}`);
   textParts.push(`Adults: 1 x ${formattedPrice}`);
   textParts.push('');
@@ -537,57 +667,8 @@ export function generateFlightQuoteEmail(data: QuoteEmailData): QuoteEmailResult
       </tr>
     </table>
 
-    <!-- ==================== ROUTE SECTION HEADER ==================== -->
-    <table width="100%" cellpadding="0" cellspacing="0" border="0">
-      <tr>
-        <td style="padding: 0 40px 15px 40px;">
-          <div style="font-size: 22px; font-weight: bold; color: #222222; border-left: 4px solid ${primaryColor}; padding-left: 12px;">
-            ${escapeHtml(routeName)}
-          </div>
-        </td>
-      </tr>
-    </table>
-
-    <!-- ==================== PRICE BAR ==================== -->
-    <table width="100%" cellpadding="0" cellspacing="0" border="0">
-      <tr>
-        <td style="padding: 0 40px 20px 40px;">
-          <table width="100%" cellpadding="0" cellspacing="0" border="0" style="border: 1px solid #E0E0E0; border-radius: 4px; overflow: hidden;">
-            <tr>
-              <td style="background-color: #F8F8F8; padding: 16px 20px; font-size: 16px; color: #333333;">
-                <strong style="font-size: 18px;">${formattedPrice}</strong> per person
-              </td>
-              <td style="background-color: ${primaryColor}; padding: 16px 30px; text-align: center; width: 160px;">
-                <a href="${publicDomain}/leads/${data.leadId}" style="color: #FFFFFF; font-size: 14px; font-weight: bold; text-decoration: none; text-transform: uppercase; letter-spacing: 1px;">VIEW DEAL</a>
-              </td>
-            </tr>
-          </table>
-        </td>
-      </tr>
-    </table>
-
-    <!-- ==================== FLIGHT CARD ==================== -->
-    <table width="100%" cellpadding="0" cellspacing="0" border="0">
-      <tr>
-        <td style="padding: 0 40px 25px 40px;">
-          <div style="border: 1px solid #E0E0E0; border-radius: 6px; overflow: hidden;">
-
-            <!-- Flight Card Header Row -->
-            <div style="background-color: #E8EDF3; padding: 14px 20px;">
-              <table width="100%" cellpadding="0" cellspacing="0" border="0">
-                <tr>
-                  <td style="font-size: 14px; font-weight: bold; color: #333333;">${escapeHtml(routeName)}</td>
-                  <td style="font-size: 13px; color: #555555; text-align: right;">Total Travel Time: ${escapeHtml(totalTravelTime)}</td>
-                </tr>
-              </table>
-            </div>
-
-            ${flightDetailsHtml}
-
-          </div>
-        </td>
-      </tr>
-    </table>
+    <!-- ==================== SLICES (Each slice has its own route header & flight card) ==================== -->
+    ${allSlicesHtml}
 
     <!-- ==================== TOTAL PRICE SECTION ==================== -->
     <table width="100%" cellpadding="0" cellspacing="0" border="0">

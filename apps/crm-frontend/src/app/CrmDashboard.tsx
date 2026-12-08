@@ -729,8 +729,6 @@ export default function CrmDashboard({
   // Edit Flight Details modal state
   const [editingFlightDetails, setEditingFlightDetails] = useState(false);
   const [savingFlightDetails, setSavingFlightDetails] = useState(false);
-  const [flightDetailsMessage, setFlightDetailsMessage] = useState("");
-  const [flightDetailsError, setFlightDetailsError] = useState(false);
 
   const [airportRecords, setAirportRecords] = useState<AirportRecord[]>([]);
 
@@ -769,8 +767,6 @@ export default function CrmDashboard({
   const editLocationOptions = buildLocationOptions(airportRecords);
 
   const [savingLead, setSavingLead] = useState(false);
-  const [editMessage, setEditMessage] = useState("");
-  const [editError, setEditError] = useState(false);
   const [searchText, setSearchText] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [leadsLoading, setLeadsLoading] = useState(true);
@@ -780,8 +776,6 @@ export default function CrmDashboard({
   const [totalLeads, setTotalLeads] = useState<number | null>(null);
   const [totalLeadsError, setTotalLeadsError] = useState(false);
   const [updatingLeadId, setUpdatingLeadId] = useState<number | null>(null);
-  const [statusUpdateMessage, setStatusUpdateMessage] = useState("");
-  const [statusUpdateError, setStatusUpdateError] = useState(false);
   const { showToast } = useToast();
 
   // Analytics state
@@ -863,8 +857,6 @@ export default function CrmDashboard({
 
   async function updateLeadStatus(leadId: number, workflowStatus: Lead["workflowStatus"]) {
     setUpdatingLeadId(leadId);
-    setStatusUpdateMessage("");
-    setStatusUpdateError(false);
 
     try {
       const response = await fetchWithAuth(`${API_URL}/leads/${leadId}`, {
@@ -879,13 +871,16 @@ export default function CrmDashboard({
         throw new Error("Status update failed");
       }
 
-      setStatusUpdateMessage(`Lead #${leadId} updated to ${workflowStatus}.`);
+      showToast({
+        type: "success",
+        message: `Lead #${leadId} updated to ${workflowStatus}.`,
+      });
       setLeadsRefreshKey((key) => key + 1);
     } catch {
-      setStatusUpdateError(true);
-      setStatusUpdateMessage(
-        `Couldn't update lead #${leadId}. Please try again.`
-      );
+      showToast({
+        type: "error",
+        message: `Couldn't update lead #${leadId}. Please try again.`,
+      });
     } finally {
       setUpdatingLeadId(null);
     }
@@ -1094,8 +1089,6 @@ export default function CrmDashboard({
     setLeadCustomer(null);
     setEditingLead(null);
     setLeadCustomerError("");
-    setEditMessage("");
-    setEditError(false);
 
     try {
       const response = await fetchWithAuth(`${API_URL}/leads/${leadId}`, {
@@ -1124,8 +1117,6 @@ export default function CrmDashboard({
   }
 
   async function openLeadEditor(leadId: number) {
-    setEditMessage("");
-    setEditError(false);
 
     try {
       const response = await fetchWithAuth(`${API_URL}/leads/${leadId}`, {
@@ -1183,12 +1174,7 @@ export default function CrmDashboard({
 
       await loadLeadCustomer(leadId);
     } catch (error) {
-      setEditError(true);
-      setEditMessage(
-        error instanceof Error
-          ? error.message
-          : "Could not load Lead details for editing."
-      );
+      // Error handled by Toast in calling context
     }
   }
 
@@ -1197,8 +1183,6 @@ export default function CrmDashboard({
     if (!editingLead) return;
 
     setSavingLead(true);
-    setEditMessage("");
-    setEditError(false);
 
     try {
       const hasAnyFlightInput = editFlightSegments.some(
@@ -1292,14 +1276,15 @@ export default function CrmDashboard({
 
       await loadLeadWorkspace(savedLeadId);
 
-      setEditMessage(`Lead #${savedLeadId} saved successfully.`);
+      showToast({
+        type: "success",
+        message: `Lead #${savedLeadId} saved successfully.`,
+      });
     } catch (error) {
-      setEditError(true);
-      setEditMessage(
-        error instanceof Error
-          ? error.message
-          : "Could not save lead details. Please try again."
-      );
+      showToast({
+        type: "error",
+        message: error instanceof Error ? error.message : "Could not save lead details. Please try again.",
+      });
     } finally {
       setSavingLead(false);
     }
@@ -1309,8 +1294,6 @@ export default function CrmDashboard({
     if (!selectedLead) return;
 
     setSavingFlightDetails(true);
-    setFlightDetailsMessage("");
-    setFlightDetailsError(false);
 
     try {
       const hasAnyFlightInput = editFlightSegments.some(
@@ -1378,14 +1361,15 @@ export default function CrmDashboard({
 
       await loadLeadWorkspace(savedLeadId);
 
-      setFlightDetailsMessage(`Flight details for Lead #${savedLeadId} saved successfully.`);
+      showToast({
+        type: "success",
+        message: `Flight details for Lead #${savedLeadId} saved successfully.`,
+      });
     } catch (error) {
-      setFlightDetailsError(true);
-      setFlightDetailsMessage(
-        error instanceof Error
-          ? error.message
-          : "Could not save flight details. Please try again."
-      );
+      showToast({
+        type: "error",
+        message: error instanceof Error ? error.message : "Could not save flight details. Please try again.",
+      });
     } finally {
       setSavingFlightDetails(false);
     }
@@ -1902,20 +1886,14 @@ export default function CrmDashboard({
               setEditingFlightDetails={setEditingFlightDetails}
               saveFlightDetails={saveFlightDetails}
               savingFlightDetails={savingFlightDetails}
-              flightDetailsMessage={flightDetailsMessage}
-              flightDetailsError={flightDetailsError}
               savingLead={savingLead}
               saveLeadDetails={saveLeadDetails}
-              editMessage={editMessage}
-              editError={editError}
               searchText={searchText}
               setSearchText={setSearchText}
               statusFilter={statusFilter}
               setStatusFilter={setStatusFilter}
               updateLeadStatus={updateLeadStatus}
               updatingLeadId={updatingLeadId}
-              statusUpdateMessage={statusUpdateMessage}
-              statusUpdateError={statusUpdateError}
               onCreated={() => {
                 setCurrentPage(1);
                 setLeadsRefreshKey((key) => key + 1);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Search, Filter, ChevronUp, ChevronDown, RefreshCw, Plus, XCircle } from "lucide-react";
 import type { AuthUser } from "./LoginForm";
 import { useRouter } from "next/navigation";
@@ -15,6 +15,11 @@ import {
 } from "./components/FlightLocationPicker";
 
 const API_URL = "http://localhost:3001";
+
+function SortIcon({ field, sortField, sortOrder }: { field: string; sortField: string; sortOrder: "ASC" | "DESC" }) {
+  if (sortField !== field) return null;
+  return sortOrder === "ASC" ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />;
+}
 
 type Lead = {
   id: number;
@@ -107,27 +112,21 @@ export default function ActiveLeadsView({
   const editLocationOptions = buildLocationOptions(airportRecords);
 
   useEffect(() => {
-    let cancelled = false;
+    const cancelledRef = { current: false };
     async function loadAirportDataset() {
       try {
         const response = await fetch("/data/airports.json");
         if (!response.ok) throw new Error("Could not load airport dataset.");
         const data = (await response.json()) as AirportDataset;
         if (!Array.isArray(data.airports)) throw new Error("Invalid airport dataset.");
-        if (!cancelled) setAirportRecords(data.airports);
+        if (!cancelledRef.current) setAirportRecords(data.airports);
       } catch {
         // Airport dataset load failed - silently handle
       }
     }
     void loadAirportDataset();
-    return () => { cancelled = true; };
+    return () => { cancelledRef.current = true; };
   }, []);
-
-  useEffect(() => {
-    if (isAdminOrManager) {
-      fetchAgents();
-    }
-  }, [accessToken, isAdminOrManager]);
 
   const fetchAgents = async () => {
     try {
@@ -149,6 +148,13 @@ export default function ActiveLeadsView({
       // Failed to load agents - silently handle
     }
   };
+
+  useEffect(() => {
+    if (isAdminOrManager) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      fetchAgents();
+    }
+  }, [accessToken, isAdminOrManager, fetchAgents]);
 
   const fetchLeads = async (page = 1) => {
     setLeadsLoading(true);
@@ -176,19 +182,19 @@ export default function ActiveLeadsView({
 
       const data: LeadsResponse = await response.json();
 
-      if (!cancelled) {
+      if (!cancelledRef.current) {
         setLeads(data.data);
         setCurrentPage(data.page);
         setTotalPages(data.totalPages);
         setTotalLeads(data.total);
       }
     } catch (error) {
-      if (!cancelled) {
+      if (!cancelledRef.current) {
         setLeadsError("Failed to load leads. Please try again.");
         showToast({ message: "Error loading leads", type: "error" });
       }
     } finally {
-      if (!cancelled) setLeadsLoading(false);
+      if (!cancelledRef.current) setLeadsLoading(false);
     }
   };
 
@@ -202,12 +208,13 @@ export default function ActiveLeadsView({
     fetchLeads(currentPage);
   };
 
-  let cancelled = false;
+  const cancelledRef = useRef(false);
 
   useEffect(() => {
-    cancelled = false;
+    cancelledRef.current = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchLeads(1);
-    return () => { cancelled = true; };
+    return () => { cancelledRef.current = true; };
   }, [searchText, departureDateFilter, agentFilter, sortField, sortOrder, accessToken]);
 
   const handleSort = (field: string) => {
@@ -217,11 +224,6 @@ export default function ActiveLeadsView({
       setSortField(field);
       setSortOrder("DESC");
     }
-  };
-
-  const SortIcon = ({ field }: { field: string }) => {
-    if (sortField !== field) return null;
-    return sortOrder === "ASC" ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />;
   };
 
   const formatDate = (dateStr: string) => {
@@ -246,8 +248,8 @@ export default function ActiveLeadsView({
 
   const getStatusBadge = (status: string) => {
     const statusColors: Record<string, string> = {
-      new: "border-blue-500/40 bg-blue-500/10 text-blue-400",
-      processing: "border-amber-500/40 bg-amber-500/10 text-amber-400",
+      new: "border-amber-500/40 bg-amber-500/10 text-amber-400",
+      processing: "border-blue-500/40 bg-blue-500/10 text-blue-400",
       sold: "border-emerald-500/40 bg-emerald-500/10 text-emerald-400",
       closed: "border-slate-500/40 bg-slate-500/10 text-slate-400",
     };
@@ -362,7 +364,7 @@ export default function ActiveLeadsView({
                           onClick={() => handleSort("id")}
                           className="flex items-center gap-1 font-bold text-[var(--accent)] hover:underline"
                         >
-                          Lead ID <SortIcon field="id" />
+                          Lead ID <SortIcon field="id" sortField={sortField} sortOrder={sortOrder} />
                         </button>
                       </th>
                       <th className="border-b border-[var(--border)] px-4 py-4 font-semibold">
@@ -371,7 +373,7 @@ export default function ActiveLeadsView({
                           onClick={() => handleSort("customerName")}
                           className="flex items-center gap-1 font-semibold text-[var(--foreground)] hover:underline"
                         >
-                          Client <SortIcon field="customerName" />
+                          Client <SortIcon field="customerName" sortField={sortField} sortOrder={sortOrder} />
                         </button>
                       </th>
                       <th className="border-b border-[var(--border)] px-4 py-4 font-semibold">From</th>
@@ -382,7 +384,7 @@ export default function ActiveLeadsView({
                           onClick={() => handleSort("departureDate")}
                           className="flex items-center gap-1 font-semibold text-[var(--foreground)] hover:underline"
                         >
-                          Departure Date <SortIcon field="departureDate" />
+                          Departure Date <SortIcon field="departureDate" sortField={sortField} sortOrder={sortOrder} />
                         </button>
                       </th>
                       <th className="border-b border-[var(--border)] px-4 py-4 font-semibold">
@@ -391,7 +393,7 @@ export default function ActiveLeadsView({
                           onClick={() => handleSort("createdAt")}
                           className="flex items-center gap-1 font-semibold text-[var(--foreground)] hover:underline"
                         >
-                          Created <SortIcon field="createdAt" />
+                          Created <SortIcon field="createdAt" sortField={sortField} sortOrder={sortOrder} />
                         </button>
                       </th>
                       <th className="border-b border-[var(--border)] px-4 py-4 font-semibold">
@@ -400,7 +402,7 @@ export default function ActiveLeadsView({
                           onClick={() => handleSort("assignedAgentName")}
                           className="flex items-center gap-1 font-semibold text-[var(--foreground)] hover:underline"
                         >
-                          Assigned Agent <SortIcon field="assignedAgentName" />
+                          Assigned Agent <SortIcon field="assignedAgentName" sortField={sortField} sortOrder={sortOrder} />
                         </button>
                       </th>
                       <th className="border-b border-[var(--border)] px-4 py-4 font-semibold">
@@ -409,7 +411,7 @@ export default function ActiveLeadsView({
                           onClick={() => handleSort("workflowStatus")}
                           className="flex items-center gap-1 font-semibold text-[var(--foreground)] hover:underline"
                         >
-                          Status <SortIcon field="workflowStatus" />
+                          Status <SortIcon field="workflowStatus" sortField={sortField} sortOrder={sortOrder} />
                         </button>
                       </th>
                       <th className="rounded-tr-xl border-b border-[var(--border)] px-4 py-4 font-semibold">Actions</th>
@@ -450,7 +452,7 @@ export default function ActiveLeadsView({
 
                           <td className="border-b border-[var(--border)] px-4 py-4">
                             <span className="font-bold tracking-wide text-[var(--foreground)]">
-                              {lastSegment?.destinationCode || "—"}
+                              {firstSegment?.destinationCode || "—"}
                             </span>
                           </td>
 

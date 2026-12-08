@@ -96,6 +96,9 @@ export default function ClosedLeadsView({
   >([]);
   const [airportRecords, setAirportRecords] = useState<AirportRecord[]>([]);
   const [reopeningLeadId, setReopeningLeadId] = useState<number | null>(null);
+  const [reopenModalLead, setReopenModalLead] = useState<Lead | null>(null);
+  const [reopenAssignmentOption, setReopenAssignmentOption] = useState<"pool" | "lastAgent" | "newAgent">("lastAgent");
+  const [reopenSelectedAgentId, setReopenSelectedAgentId] = useState<number | null>(null);
 
   const isAdmin = currentUser?.role === "admin";
   const isAdminOrManager = currentUser?.role === "admin" || currentUser?.isManager === true;
@@ -248,9 +251,31 @@ export default function ClosedLeadsView({
     );
   };
 
-  const handleReopen = async (leadId: number) => {
-    if (!confirm("Are you sure you want to reopen this lead? It will be moved back to Processing status.")) {
-      return;
+  const handleReopenClick = (lead: Lead) => {
+    // Default to last agent if exists, otherwise pool
+    const defaultOption = lead.assignedAgentId ? "lastAgent" : "pool";
+    setReopenAssignmentOption(defaultOption);
+    setReopenSelectedAgentId(null);
+    setReopenModalLead(lead);
+  };
+
+  const closeReopenModal = () => {
+    setReopenModalLead(null);
+  };
+
+  const confirmReopen = async () => {
+    const lead = reopenModalLead;
+    if (!lead) return;
+
+    const leadId = lead.id;
+    let assignedAgentId: number | null = null;
+
+    if (reopenAssignmentOption === "lastAgent") {
+      assignedAgentId = lead.assignedAgentId ?? null;
+    } else if (reopenAssignmentOption === "newAgent") {
+      assignedAgentId = reopenSelectedAgentId;
+    } else if (reopenAssignmentOption === "pool") {
+      assignedAgentId = null;
     }
 
     setReopeningLeadId(leadId);
@@ -261,6 +286,7 @@ export default function ClosedLeadsView({
           "Content-Type": "application/json",
           Authorization: `Bearer ${accessToken}`,
         },
+        body: JSON.stringify({ assignedAgentId }),
       });
 
       if (!response.ok) {
@@ -270,6 +296,7 @@ export default function ClosedLeadsView({
 
       showToast({ message: "Lead reopened successfully", type: "success" });
       fetchLeads(currentPage);
+      closeReopenModal();
     } catch (error) {
       showToast({ message: error instanceof Error ? error.message : "Failed to reopen lead", type: "error" });
     } finally {
@@ -278,18 +305,19 @@ export default function ClosedLeadsView({
   };
 
   return (
-    <section className="flex-1 overflow-y-auto p-6 lg:p-8">
-      <div className="max-w-full mx-auto">
-        {/* Header */}
-        <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[var(--foreground)]">
-              Closed Leads
-            </h1>
-            <p className="mt-1 text-sm text-[var(--secondary)]">
-              {totalLeads} lead{totalLeads !== 1 ? "s" : ""} • Sorted by status change date
-            </p>
-          </div>
+    <>
+      <section className="flex-1 overflow-y-auto p-6 lg:p-8">
+        <div className="max-w-full mx-auto">
+          {/* Header */}
+          <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-[var(--foreground)]">
+                Closed Leads
+              </h1>
+              <p className="mt-1 text-sm text-[var(--secondary)]">
+                {totalLeads} lead{totalLeads !== 1 ? "s" : ""} • Sorted by status change date
+              </p>
+            </div>
           <button
             type="button"
             onClick={() => fetchLeads(currentPage)}
@@ -465,7 +493,7 @@ export default function ClosedLeadsView({
 
                           <td className="border-b border-[var(--border)] px-4 py-4">
                             <span className="font-bold tracking-wide text-[var(--foreground)]">
-                              {lastSegment?.destinationCode || "—"}
+                              {firstSegment?.destinationCode || "—"}
                             </span>
                           </td>
 
@@ -505,7 +533,7 @@ export default function ClosedLeadsView({
                               {isAdmin && (
                                 <button
                                   type="button"
-                                  onClick={() => handleReopen(lead.id)}
+                                  onClick={() => handleReopenClick(lead)}
                                   disabled={isReopening}
                                   className="flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-400 transition-colors hover:bg-amber-500/20 disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
@@ -560,5 +588,96 @@ export default function ClosedLeadsView({
         </div>
       </div>
     </section>
+
+    {/* Reopen Modal */}
+    {reopenModalLead && (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onClick={closeReopenModal}>
+        <div className="w-full max-w-md rounded-xl bg-[var(--surface)] border border-[var(--border)] shadow-xl p-6" onClick={(e) => e.stopPropagation()}>
+          <h2 className="text-lg font-semibold text-[var(--foreground)] mb-4">Reopen Lead #{reopenModalLead.id}</h2>
+          <p className="text-sm text-[var(--secondary)] mb-6">
+            This lead will be moved back to <strong>Processing</strong> status. Choose assignment:
+          </p>
+
+          <div className="space-y-3 mb-6">
+            {/* Option 1: Last Agent */}
+            {reopenModalLead.assignedAgentId && (
+              <label className="flex items-center gap-3 cursor-pointer p-3 rounded-lg border border-[var(--border)] hover:bg-[var(--surface-hover)] transition-colors">
+                <input
+                  type="radio"
+                  name="reopenAssignment"
+                  checked={reopenAssignmentOption === "lastAgent"}
+                  onChange={() => setReopenAssignmentOption("lastAgent")}
+                  className="w-4 h-4 accent-[var(--accent)]"
+                />
+                <div className="flex-1">
+                  <p className="font-medium text-[var(--foreground)]">Reassign to last agent</p>
+                  <p className="text-sm text-[var(--secondary)]">{reopenModalLead.assignedAgentName}</p>
+                </div>
+              </label>
+            )}
+
+            {/* Option 2: New Agent */}
+            {isAdminOrManager && agents.length > 0 && (
+              <label className="flex items-start gap-3 cursor-pointer p-3 rounded-lg border border-[var(--border)] hover:bg-[var(--surface-hover)] transition-colors">
+                <input
+                  type="radio"
+                  name="reopenAssignment"
+                  checked={reopenAssignmentOption === "newAgent"}
+                  onChange={() => setReopenAssignmentOption("newAgent")}
+                  className="w-4 h-4 accent-[var(--accent)] mt-1"
+                />
+                <div className="flex-1">
+                  <p className="font-medium text-[var(--foreground)]">Assign to new agent</p>
+                  <CustomSelect
+                    value={reopenSelectedAgentId ? String(reopenSelectedAgentId) : ""}
+                    onChange={(val) => setReopenSelectedAgentId(val ? Number(val) : null)}
+                    options={agents.map((agent) => ({
+                      value: String(agent.id),
+                      label: agent.name,
+                    }))}
+                    aria-label="Select agent"
+                    className="mt-2 w-full"
+                  />
+                </div>
+              </label>
+            )}
+
+            {/* Option 3: Pool */}
+            <label className="flex items-center gap-3 cursor-pointer p-3 rounded-lg border border-[var(--border)] hover:bg-[var(--surface-hover)] transition-colors">
+              <input
+                type="radio"
+                name="reopenAssignment"
+                checked={reopenAssignmentOption === "pool"}
+                onChange={() => setReopenAssignmentOption("pool")}
+                className="w-4 h-4 accent-[var(--accent)]"
+              />
+              <div className="flex-1">
+                <p className="font-medium text-[var(--foreground)]">Back to lead pool (unassigned)</p>
+                <p className="text-sm text-[var(--secondary)]">Any agent can claim this lead</p>
+              </div>
+            </label>
+          </div>
+
+          <div className="flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={closeReopenModal}
+              className="rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium text-[var(--foreground)] hover:bg-[var(--surface-hover)]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={confirmReopen}
+              disabled={reopenAssignmentOption === "newAgent" && !reopenSelectedAgentId || reopeningLeadId === reopenModalLead.id}
+              className="rounded-lg bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--accent-foreground)] hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {reopeningLeadId === reopenModalLead.id ? "Reopening…" : "Reopen Lead"}
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   );
 }
