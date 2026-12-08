@@ -178,18 +178,6 @@ DB_PASSWORD=
 DB_DATABASE=travel_web_dev
 ```
 
----
-
-## Important Notes
-
-- **Never** run migrations against production CRM DB without `ALLOW_NON_DEV_DB=true`
-- CRM backend `.env` points to `_crm_dev` database
-- Website `.env` points to `_web` database (separate from CRM)
-- API keys must match: `INTAKE_API_KEY` (backend) = `NEXT_PUBLIC_INTAKE_API_KEY` (website)
-- Idempotency key format: `web-{base36timestamp}-{random8}` (e.g., `web-mx8u4ilx-atyxaab8`)
-- Both Next.js apps use React 19 with breaking changes - check `node_modules/next/dist/docs/` for current APIs
-
----
 
 ## Testing Flow
 
@@ -205,12 +193,3 @@ DB_DATABASE=travel_web_dev
    cd apps/web && npm run dev
    ```
 
-2. Open `http://localhost:3002/flights/request`
-3. Fill and submit form
-4. Check `http://localhost:3000/leads/pool` - lead should appear with `source="website"`
-
-**Expected backend logs on success**:
-```
-[ApiKeyGuard] Expected: dev-intake... Received: dev-intake...
-[createPublic] Received body: { customerName, customerEmail, customerPhone, flightDetails, ... }
-```
