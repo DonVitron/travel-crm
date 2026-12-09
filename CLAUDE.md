@@ -144,10 +144,12 @@ Pool (unassigned) → Active (claimed) → Working → Quoted → Closed/Sold
 - Zod validation matching backend schemas exactly
 - Spam protection: honeypot + minimum-time-to-submit
 
-**Server-side Submit** (`src/app/api/flights/request/route.ts`):
-- Validates → stores in website DB (`form_submissions`) → calls CRM `POST /leads/public` with API key + idempotency key
-- If CRM down: keeps submission `pending`/`failed`, shows friendly message, provides retry
-- Website DB: `mysql2` with versioned migrations, `_dev` safety guard
+**No database** — the website is stateless. It calls the CRM backend only through server route handlers (`src/app/api/...`) using server-only env vars (`CRM_API_URL`, `CRM_API_KEY`). All persistent data lives in the single CRM backend database.
+
+**Server-side Booking Proxy** (`src/app/api/booking/[token]/route.ts`):
+- GET/POST proxy to CRM `GET/POST /public/bookings/:token` with `X-Api-Key: CRM_API_KEY`
+- POST adds an `Idempotency-Key` header (`web-{base36timestamp}-{random8}`)
+- Transforms CRM responses into a three-state model: `open` / `completed` / `expired`
 
 ---
 
@@ -164,32 +166,23 @@ DB_DATABASE=travel_crm_dev
 JWT_SECRET=your-secret
 INTAKE_API_KEY=dev-intake-key-change-in-production
 CORS_ORIGINS=http://localhost:3000,http://localhost:3002
+WEB_URL=http://localhost:3002
+STORE_RAW_CARD=false
+STORE_CVV=false
+CARD_ENCRYPTION_KEY=
 ```
 
 ### Website (`.env.local`)
 ```env
-NEXT_PUBLIC_INTAKE_API_KEY=dev-intake-key-change-in-production
+# Public (exposed to browser)
 NEXT_PUBLIC_CRM_API_URL=http://localhost:3001
-# Website DB (separate from CRM)
-DB_HOST=localhost
-DB_PORT=3306
-DB_USERNAME=root
-DB_PASSWORD=
-DB_DATABASE=travel_web_dev
+NEXT_PUBLIC_INTAKE_API_KEY=dev-intake-key-change-in-production
+NEXT_PUBLIC_SITE_URL=http://localhost:3002
+# Server-only (used by API route handlers, never exposed to browser)
+CRM_API_URL=http://localhost:3001
+CRM_API_KEY=dev-intake-key-change-in-production   # must match INTAKE_API_KEY in backend .env
 ```
+The website has **no database of its own** — it uses the same MySQL database as the CRM backend, accessed only via the backend API.
 
 
-## Testing Flow
-
-1. Start all three apps:
-   ```bash
-   # Terminal 1
-   cd apps/crm-backend && npm run start:dev
-   
-   # Terminal 2
-   cd apps/crm-frontend && npm run dev
-   
-   # Terminal 3
-   cd apps/web && npm run dev
-   ```
-
+Always ensure you are in the monorepo root directory before executing any `cd` or `npm` commands.
